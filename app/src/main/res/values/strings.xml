@@ -13,4 +13,8 @@
     <string name="prototype_notice">Face presence is detected on-device. Personal recognition and USER/STRANGER matching are not implemented yet.</string>
     <string name="faces_detected">Faces detected: %1$d</string>
     <string name="native_engine">Native engine</string>
+    <string name="camera_permission_denied">Camera permission was not granted. You can try again.</string>
+    <string name="enrollment_stage">FACE ENROLLMENT · STEP 1 OF 2</string>
+    <string name="enrollment_instruction">Center your face in the camera. The next step will capture several face samples and create an encrypted on-device identity template.</string>
+    <string name="enrollment_engine_pending">Face recognition model is not connected yet. No identity has been registered and no USER/STRANGER labels are being generated.</string>
 </resources>
