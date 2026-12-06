@@ -1,0 +1,1 @@
+-keep class com.nevruz.edelweiss.iap.NativeBridge { *; }
