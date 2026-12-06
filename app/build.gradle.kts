@@ -49,4 +49,7 @@ dependencies {
 
     // On-device face detection. This detects faces, not identities.
     implementation("com.google.mlkit:face-detection:16.1.7")
+
+    // On-device MobileFaceNet inference (model downloaded and pinned by CI).
+    implementation("org.tensorflow:tensorflow-lite:2.16.1")
 }
