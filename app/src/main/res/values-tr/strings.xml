@@ -1,5 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="camera_start_failed">Kamera başlatılamadı.</string>
+    <string name="status_camera_error">Kamera veya analiz hatası</string>
+    <string name="status_no_face">Yüz algılanmadı</string>
+    <string name="status_one_face">Bir yüz algılandı</string>
+    <string name="status_multiple_faces">Birden fazla yüz algılandı</string>
     <string name="app_name">Göz Gizliliği</string>
     <string name="camera_permission_title">Kamera izni gerekli</string>
     <string name="camera_permission_message">Cihaz üzerinde yüz algılamayı başlatmak için kamera erişimine izin ver.</string>
