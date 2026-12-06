@@ -3,31 +3,37 @@
 **IAP — Iris Privacy**  
 Android application ID: `com.nevruz.edelweiss.iap`
 
+## Platform support
+
+- Minimum Android version: **Android 10 (API 29)**.
+- Target SDK: 35.
+- The project uses AndroidX/CameraX APIs compatible with the declared minimum SDK.
+
 ## Localized application name
 
 - Turkish device language (`values-tr`): **Göz Gizliliği**
 - All other languages (default `values`): **Iris Privacy**
 
-## Current prototype
+## Prototype 0.2
 
-Prototype 0.1 establishes the Android project, requests front-camera permission, displays a CameraX preview, and loads a minimal C++20 JNI library.
+The app requests front-camera permission, displays the preview, and performs on-device face-presence detection using ML Kit.
 
-The initial detection pipeline dependencies are now declared:
+The analyzer is configured for:
+- 480 × 360 analysis frames.
+- `STRATEGY_KEEP_ONLY_LATEST` to avoid building a frame backlog.
+- Fast face-detection mode, without landmarks or contours.
+- At most one analysis start every 400 ms.
 
-- CameraX + CameraX ML Kit Vision: camera frames and analyzer integration.
-- Google ML Kit Face Detection: on-device face detection and face bounds/landmarks.
-- TensorFlow Lite: on-device inference runtime for a future face-embedding model.
+The UI currently reports the number of faces detected. It does **not** identify who a person is. USER/STRANGER classification requires a separate face-embedding model, explicit enrollment, and local matching. Until that matcher is implemented and validated, uncertain results must remain UNKNOWN.
 
-**Important:** ML Kit Face Detection detects faces; it does not identify a person. USER/STRANGER classification requires a separate face-embedding model, an explicit enrollment step, and local matching logic. Those pieces are not implemented yet. Until the matcher is validated, uncertain results must remain UNKNOWN rather than being treated as STRANGER.
-
-The first release is intended for visible, permission-based use. Camera frames and face templates should remain on-device; enrollment data should not be uploaded.
-
-## Technology boundaries
+## Lightweight architecture
 
 - Kotlin: Android lifecycle, permissions, CameraX, ML Kit integration, and UI.
-- C++20: native vision engine and performance-sensitive frame processing when benchmarks justify it.
-- TensorFlow Lite: local face-embedding model inference.
-- Rust: reserved for security-sensitive components if a measured need appears.
+- ML Kit: face presence detection on-device.
+- C++20: reserved for measured performance-sensitive processing; it is not placed in the camera path without evidence of a benefit.
+- A neural inference runtime is intentionally deferred until the embedding model is selected. This avoids increasing the initial APK size with an unused dependency.
+
+Camera analysis runs at low resolution and is throttled. Camera use is visible and permission-based. Face data should remain on-device and should not be uploaded.
 
 ## Launcher icon assets
 
@@ -39,8 +45,6 @@ Original artwork remains in `/assets`.
 
 Android 8+ uses adaptive icons and the platform launcher mask. Android 13+ receives a monochrome layer for themed icons. Pre-adaptive launchers use the full-logo fallback.
 
-Adaptive icons cover Android launcher shapes; third-party icon packs such as FluffyIcons may require their own app-filter mapping and exported icon asset. A visual style such as Liquid Glass is not a separate Android icon format.
-
 ## Build
 
-Open the repository in Android Studio with JDK 17 and Android SDK 35 installed. The Android Gradle Plugin downloads the declared dependencies. CMake 3.22.1 is used for the native library.
+Open the repository in Android Studio with JDK 17 and Android SDK 35 installed. CMake 3.22.1 is used for the existing native library.

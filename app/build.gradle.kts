@@ -8,10 +8,10 @@ android {
     compileSdk = 35
     defaultConfig {
         applicationId = "com.nevruz.edelweiss.iap"
-        minSdk = 26
+        minSdk = 29
         targetSdk = 35
         versionCode = 1
-        versionName = "0.1.0"
+        versionName = "0.2.0"
         externalNativeBuild { cmake { cppFlags += listOf("-std=c++20", "-O3") } }
     }
     buildTypes {
@@ -41,16 +41,12 @@ dependencies {
     implementation("androidx.compose.material3:material3")
     debugImplementation("androidx.compose.ui:ui-tooling")
 
-    // Camera pipeline
+    // CameraX preview + low-resolution image analysis.
     implementation("androidx.camera:camera-core:1.4.2")
     implementation("androidx.camera:camera-camera2:1.4.2")
     implementation("androidx.camera:camera-lifecycle:1.4.2")
     implementation("androidx.camera:camera-view:1.4.2")
-    implementation("androidx.camera:camera-mlkit-vision:1.4.2")
 
-    // On-device face detection (detects faces; does not identify people)
+    // On-device face detection. This detects faces, not identities.
     implementation("com.google.mlkit:face-detection:16.1.7")
-
-    // On-device embedding model runtime for a later USER/STRANGER matcher
-    implementation("org.tensorflow:tensorflow-lite:2.17.0")
 }

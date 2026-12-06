@@ -2,10 +2,10 @@
 <resources>
     <string name="app_name">Göz Gizliliği</string>
     <string name="camera_permission_title">Kamera izni gerekli</string>
-    <string name="camera_permission_message">Cihaz üzerinde çalışan prototipi başlatmak için kamera erişimine izin ver.</string>
+    <string name="camera_permission_message">Cihaz üzerinde yüz algılamayı başlatmak için kamera erişimine izin ver.</string>
     <string name="grant_camera_permission">Kameraya izin ver</string>
-    <string name="camera_preview_active">ÖN KAMERA · ÖNİZLEME AKTİF</string>
-    <string name="prototype_notice">Prototip 0.1 şu anda yalnızca kamera görüntüsünü gösterir. Göz algılama ve kimlik eşleştirme henüz eklenmedi.</string>
-    <string name="camera_unavailable">Ön kamera başlatılamadı.</string>
+    <string name="camera_preview_active">ÖN KAMERA · ANALİZ AKTİF</string>
+    <string name="prototype_notice">Yüz varlığı cihaz üzerinde algılanıyor. Kişisel tanıma ve USER/STRANGER eşleştirmesi henüz eklenmedi.</string>
+    <string name="faces_detected">Algılanan yüz: %1$d</string>
     <string name="native_engine">Yerel motor</string>
 </resources>

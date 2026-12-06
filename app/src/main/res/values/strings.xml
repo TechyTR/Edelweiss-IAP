@@ -2,10 +2,10 @@
 <resources>
     <string name="app_name">Iris Privacy</string>
     <string name="camera_permission_title">Camera permission required</string>
-    <string name="camera_permission_message">Allow camera access to start the on-device tracking prototype.</string>
+    <string name="camera_permission_message">Allow camera access to start on-device face detection.</string>
     <string name="grant_camera_permission">Allow camera</string>
-    <string name="camera_preview_active">FRONT CAMERA · PREVIEW ACTIVE</string>
-    <string name="prototype_notice">Prototype 0.1 currently displays the camera preview. Eye detection and identity matching are not implemented yet.</string>
-    <string name="camera_unavailable">The front camera could not be started.</string>
+    <string name="camera_preview_active">FRONT CAMERA · ANALYSIS ACTIVE</string>
+    <string name="prototype_notice">Face presence is detected on-device. Personal recognition and USER/STRANGER matching are not implemented yet.</string>
+    <string name="faces_detected">Faces detected: %1$d</string>
     <string name="native_engine">Native engine</string>
 </resources>

@@ -7,6 +7,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.Preview
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
@@ -29,6 +30,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -43,6 +45,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import java.util.concurrent.Executors
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -70,6 +73,7 @@ private fun IapPrototypeScreen() {
                 PackageManager.PERMISSION_GRANTED
         )
     }
+    var faceCount by remember { mutableIntStateOf(0) }
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { granted -> hasCameraPermission = granted }
@@ -78,11 +82,12 @@ private fun IapPrototypeScreen() {
         if (!hasCameraPermission) permissionLauncher.launch(Manifest.permission.CAMERA)
     }
 
-    Box(
-        modifier = Modifier.fillMaxSize().background(Color(0xFF07110D))
-    ) {
+    Box(modifier = Modifier.fillMaxSize().background(Color(0xFF07110D))) {
         if (hasCameraPermission) {
-            FrontCameraPreview(modifier = Modifier.fillMaxSize())
+            FrontCameraPreview(
+                modifier = Modifier.fillMaxSize(),
+                onFacesDetected = { faceCount = it }
+            )
 
             Column(
                 modifier = Modifier.align(Alignment.TopCenter).fillMaxWidth().padding(18.dp)
@@ -97,7 +102,7 @@ private fun IapPrototypeScreen() {
                         )
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
-                            text = "IAP · Prototype 0.1",
+                            text = "IAP · Prototype 0.2",
                             color = Color.White,
                             fontSize = 18.sp,
                             fontWeight = FontWeight.SemiBold
@@ -112,19 +117,16 @@ private fun IapPrototypeScreen() {
                 Surface(color = Color(0xE6101914), shape = RoundedCornerShape(18.dp)) {
                     Column(modifier = Modifier.padding(16.dp)) {
                         Text(
+                            text = stringResource(R.string.faces_detected, faceCount),
+                            color = Color(0xFF8AF0B5),
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text(
                             text = stringResource(R.string.prototype_notice),
                             color = Color(0xFFD4E4DA),
-                            fontSize = 13.sp
-                        )
-                        Spacer(modifier = Modifier.height(8.dp))
-                        val engineVersion = remember {
-                            runCatching { NativeBridge.engineVersion() }
-                                .getOrDefault("Native engine unavailable")
-                        }
-                        Text(
-                            text = "${stringResource(R.string.native_engine)}: $engineVersion",
-                            color = Color(0xFF8AF0B5),
-                            fontSize = 11.sp
+                            fontSize = 12.sp
                         )
                     }
                 }
@@ -156,9 +158,13 @@ private fun IapPrototypeScreen() {
 }
 
 @Composable
-private fun FrontCameraPreview(modifier: Modifier = Modifier) {
+private fun FrontCameraPreview(
+    modifier: Modifier = Modifier,
+    onFacesDetected: (Int) -> Unit
+) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
+    val cameraExecutor = remember { Executors.newSingleThreadExecutor() }
     val previewView = remember {
         PreviewView(context).apply {
             implementationMode = PreviewView.ImplementationMode.PERFORMANCE
@@ -166,29 +172,48 @@ private fun FrontCameraPreview(modifier: Modifier = Modifier) {
         }
     }
 
-    DisposableEffect(previewView, lifecycleOwner) {
+    DisposableEffect(cameraExecutor) {
+        onDispose { cameraExecutor.shutdown() }
+    }
+
+    DisposableEffect(previewView, lifecycleOwner, cameraExecutor) {
         val future = ProcessCameraProvider.getInstance(context)
         var provider: ProcessCameraProvider? = null
+        var analysis: ImageAnalysis? = null
 
         future.addListener({
             val cameraProvider = future.get()
             provider = cameraProvider
+
             val preview = Preview.Builder().build().also {
                 it.setSurfaceProvider(previewView.surfaceProvider)
             }
+            val imageAnalysis = ImageAnalysis.Builder()
+                .setTargetResolution(android.util.Size(480, 360))
+                .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
+                .build()
+                .also {
+                    it.setAnalyzer(cameraExecutor, FaceDetectionAnalyzer(onFacesDetected))
+                }
+            analysis = imageAnalysis
+
             try {
                 cameraProvider.unbindAll()
                 cameraProvider.bindToLifecycle(
                     lifecycleOwner,
                     androidx.camera.core.CameraSelector.DEFAULT_FRONT_CAMERA,
-                    preview
+                    preview,
+                    imageAnalysis
                 )
             } catch (_: Exception) {
-                // Camera binding errors are handled in a later UI refinement.
+                imageAnalysis.clearAnalyzer()
             }
         }, ContextCompat.getMainExecutor(context))
 
-        onDispose { provider?.unbindAll() }
+        onDispose {
+            analysis?.clearAnalyzer()
+            provider?.unbindAll()
+        }
     }
 
     AndroidView(factory = { previewView }, modifier = modifier)
