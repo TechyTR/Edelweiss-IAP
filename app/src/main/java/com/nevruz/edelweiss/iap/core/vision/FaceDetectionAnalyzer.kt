@@ -1,4 +1,4 @@
-package com.nevruz.edelweiss.iap
+package com.nevruz.edelweiss.iap.core.vision
 
 import android.os.SystemClock
 import androidx.camera.core.ImageAnalysis
@@ -9,8 +9,8 @@ import com.google.mlkit.vision.face.FaceDetector
 import com.google.mlkit.vision.face.FaceDetectorOptions
 
 /**
- * Low-cost face-presence analyzer.
- * It detects face count only; it does not identify or recognize a person.
+ * Detects face presence only.
+ * This class does not identify or recognize a person.
  */
 class FaceDetectionAnalyzer(
     private val onFacesDetected: (Int) -> Unit
@@ -48,8 +48,12 @@ class FaceDetectionAnalyzer(
         )
 
         detector.process(inputImage)
-            .addOnSuccessListener { faces -> onFacesDetected(faces.size) }
-            .addOnCompleteListener { imageProxy.close() }
+            .addOnSuccessListener { faces ->
+                onFacesDetected(faces.size)
+            }
+            .addOnCompleteListener {
+                imageProxy.close()
+            }
     }
 
     fun close() {
