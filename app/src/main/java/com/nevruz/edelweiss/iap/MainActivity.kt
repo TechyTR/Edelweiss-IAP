@@ -180,6 +180,7 @@ private fun FrontCameraPreview(
         val future = ProcessCameraProvider.getInstance(context)
         var provider: ProcessCameraProvider? = null
         var analysis: ImageAnalysis? = null
+        var faceAnalyzer: FaceDetectionAnalyzer? = null
 
         future.addListener({
             val cameraProvider = future.get()
@@ -192,9 +193,9 @@ private fun FrontCameraPreview(
                 .setTargetResolution(android.util.Size(480, 360))
                 .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
                 .build()
-                .also {
-                    it.setAnalyzer(cameraExecutor, FaceDetectionAnalyzer(onFacesDetected))
-                }
+            val analyzer = FaceDetectionAnalyzer(onFacesDetected)
+            faceAnalyzer = analyzer
+            imageAnalysis.setAnalyzer(cameraExecutor, analyzer)
             analysis = imageAnalysis
 
             try {
@@ -207,11 +208,13 @@ private fun FrontCameraPreview(
                 )
             } catch (_: Exception) {
                 imageAnalysis.clearAnalyzer()
+                analyzer.close()
             }
         }, ContextCompat.getMainExecutor(context))
 
         onDispose {
             analysis?.clearAnalyzer()
+            faceAnalyzer?.close()
             provider?.unbindAll()
         }
     }
