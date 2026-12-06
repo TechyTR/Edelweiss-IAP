@@ -46,6 +46,14 @@ jobs:
         with:
           gradle-version: '8.11.1'
 
+      - name: Fetch pinned MobileFaceNet model
+        run: |
+          mkdir -p app/src/main/assets
+          curl --fail --location --retry 3 \\
+            "https://raw.githubusercontent.com/hugocornellier/face_detection_tflite/b94c88de9fd9ae0b0faee156693de90ea707319e/assets/models/mobilefacenet.tflite" \\
+            --output app/src/main/assets/mobilefacenet.tflite
+          test "$(stat -c%s app/src/main/assets/mobilefacenet.tflite)" -gt 1000000
+
       - name: Build debug APK
         run: gradle --no-daemon --stacktrace assembleDebug
 
