@@ -1,5 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="camera_start_failed">Camera could not be started.</string>
+    <string name="status_camera_error">Camera or analysis error</string>
+    <string name="status_no_face">No face detected</string>
+    <string name="status_one_face">One face detected</string>
+    <string name="status_multiple_faces">Multiple faces detected</string>
     <string name="app_name">Iris Privacy</string>
     <string name="camera_permission_title">Camera permission required</string>
     <string name="camera_permission_message">Allow camera access to start on-device face detection.</string>
