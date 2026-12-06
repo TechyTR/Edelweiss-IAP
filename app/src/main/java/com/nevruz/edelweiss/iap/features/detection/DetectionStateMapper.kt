@@ -1,34 +1,20 @@
 package com.nevruz.edelweiss.iap.features.detection
 
-import com.nevruz.edelweiss.iap.core.vision.FaceAnalysisState
 import com.nevruz.edelweiss.iap.core.vision.FaceDetectionResult
 
 object DetectionStateMapper {
 
     fun map(result: FaceDetectionResult): DetectionSnapshot {
-        val status = when (result.state) {
-            FaceAnalysisState.NO_FACE ->
-                DetectionStatus.NO_FACE
+        val safeFaceCount = result.faceCount.coerceAtLeast(0)
 
-            FaceAnalysisState.FACE_DETECTED ->
-                if (result.faceCount > 1) {
-                    DetectionStatus.MULTIPLE_FACES
-                } else {
-                    DetectionStatus.SINGLE_FACE
-                }
-
-            FaceAnalysisState.MULTIPLE_FACES ->
-                DetectionStatus.MULTIPLE_FACES
-
-            FaceAnalysisState.ANALYZING ->
-                DetectionStatus.ANALYZING
-
-            FaceAnalysisState.ERROR ->
-                DetectionStatus.ERROR
+        val status = when {
+            safeFaceCount == 0 -> DetectionStatus.NO_FACE
+            safeFaceCount == 1 -> DetectionStatus.SINGLE_FACE
+            else -> DetectionStatus.MULTIPLE_FACES
         }
 
         return DetectionSnapshot(
-            faceCount = result.faceCount,
+            faceCount = safeFaceCount,
             status = status,
             analyzedAtMillis = result.analyzedAtMillis
         )
