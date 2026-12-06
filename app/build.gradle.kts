@@ -40,8 +40,17 @@ dependencies {
     implementation("androidx.compose.ui:ui-tooling-preview")
     implementation("androidx.compose.material3:material3")
     debugImplementation("androidx.compose.ui:ui-tooling")
+
+    // Camera pipeline
     implementation("androidx.camera:camera-core:1.4.2")
     implementation("androidx.camera:camera-camera2:1.4.2")
     implementation("androidx.camera:camera-lifecycle:1.4.2")
     implementation("androidx.camera:camera-view:1.4.2")
+    implementation("androidx.camera:camera-mlkit-vision:1.4.2")
+
+    // On-device face detection (detects faces; does not identify people)
+    implementation("com.google.mlkit:face-detection:16.1.7")
+
+    // On-device embedding model runtime for a later USER/STRANGER matcher
+    implementation("org.tensorflow:tensorflow-lite:2.17.0")
 }

@@ -12,12 +12,21 @@ Android application ID: `com.nevruz.edelweiss.iap`
 
 Prototype 0.1 establishes the Android project, requests front-camera permission, displays a CameraX preview, and loads a minimal C++20 JNI library.
 
-Eye detection, eye-feature matching, USER/STRANGER classification, and warning overlays are **not implemented yet**. The current camera preview is only a camera integration baseline.
+The initial detection pipeline dependencies are now declared:
+
+- CameraX + CameraX ML Kit Vision: camera frames and analyzer integration.
+- Google ML Kit Face Detection: on-device face detection and face bounds/landmarks.
+- TensorFlow Lite: on-device inference runtime for a future face-embedding model.
+
+**Important:** ML Kit Face Detection detects faces; it does not identify a person. USER/STRANGER classification requires a separate face-embedding model, an explicit enrollment step, and local matching logic. Those pieces are not implemented yet. Until the matcher is validated, uncertain results must remain UNKNOWN rather than being treated as STRANGER.
+
+The first release is intended for visible, permission-based use. Camera frames and face templates should remain on-device; enrollment data should not be uploaded.
 
 ## Technology boundaries
 
-- Kotlin: Android lifecycle, permissions, CameraX, and UI.
-- C++20: native vision engine and future frame processing.
+- Kotlin: Android lifecycle, permissions, CameraX, ML Kit integration, and UI.
+- C++20: native vision engine and performance-sensitive frame processing when benchmarks justify it.
+- TensorFlow Lite: local face-embedding model inference.
 - Rust: reserved for security-sensitive components if a measured need appears.
 
 ## Launcher icon assets
