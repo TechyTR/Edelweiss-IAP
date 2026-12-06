@@ -13,4 +13,8 @@
     <string name="prototype_notice">Yüz varlığı cihaz üzerinde algılanıyor. Kişisel tanıma ve USER/STRANGER eşleştirmesi henüz eklenmedi.</string>
     <string name="faces_detected">Algılanan yüz: %1$d</string>
     <string name="native_engine">Yerel motor</string>
+    <string name="camera_permission_denied">Kamera izni verilmedi. Yeniden deneyebilirsin.</string>
+    <string name="enrollment_stage">YÜZ KAYDI · 1. ADIM / 2</string>
+    <string name="enrollment_instruction">Yüzünü kameranın ortasına hizala. Sonraki aşamada farklı yüz örnekleri alınarak cihazda şifreli bir kimlik şablonu oluşturulacak.</string>
+    <string name="enrollment_engine_pending">Yüz tanıma modeli henüz bağlanmadı. Henüz kimlik kaydedilmiyor ve USER/STRANGER etiketi üretilmiyor.</string>
 </resources>
