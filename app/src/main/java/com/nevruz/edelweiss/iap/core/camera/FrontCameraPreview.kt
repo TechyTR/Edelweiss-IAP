@@ -1,4 +1,3 @@
-
 package com.nevruz.edelweiss.iap.core.camera
 
 import androidx.camera.core.CameraSelector
@@ -21,124 +20,76 @@ import java.util.concurrent.Executors
 @Composable
 fun FrontCameraPreview(
     modifier: Modifier = Modifier,
-    onFacesDetected: (Int) -> Unit,
+    onEmbeddings: (List<FloatArray>) -> Unit,
     onCameraError: (Exception) -> Unit
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
-
-    val latestFacesCallback = rememberUpdatedState(onFacesDetected)
-    val latestErrorCallback = rememberUpdatedState(onCameraError)
-
-    val cameraExecutor = remember {
-        Executors.newSingleThreadExecutor()
-    }
-
+    val latestEmbeddings = rememberUpdatedState(onEmbeddings)
+    val latestError = rememberUpdatedState(onCameraError)
+    val cameraExecutor = remember { Executors.newSingleThreadExecutor() }
     val previewView = remember {
         PreviewView(context).apply {
-            implementationMode =
-                PreviewView.ImplementationMode.PERFORMANCE
-
+            implementationMode = PreviewView.ImplementationMode.PERFORMANCE
             scaleType = PreviewView.ScaleType.FILL_CENTER
         }
     }
 
     DisposableEffect(cameraExecutor) {
-        onDispose {
-            cameraExecutor.shutdown()
-        }
+        onDispose { cameraExecutor.shutdown() }
     }
 
-    DisposableEffect(
-        previewView,
-        lifecycleOwner,
-        cameraExecutor
-    ) {
-        val cameraProviderFuture =
-            ProcessCameraProvider.getInstance(context)
-
+    DisposableEffect(previewView, lifecycleOwner, cameraExecutor) {
+        val future = ProcessCameraProvider.getInstance(context)
         var disposed = false
-        var cameraProvider: ProcessCameraProvider? = null
-        var previewUseCase: Preview? = null
-        var analysisUseCase: ImageAnalysis? = null
-        var faceAnalyzer: FaceDetectionAnalyzer? = null
+        var provider: ProcessCameraProvider? = null
+        var preview: Preview? = null
+        var analysis: ImageAnalysis? = null
+        var analyzer: FaceDetectionAnalyzer? = null
 
-        cameraProviderFuture.addListener({
-
+        future.addListener({
             if (disposed) return@addListener
-
             try {
-                val provider = cameraProviderFuture.get()
-                cameraProvider = provider
-
-                val preview = Preview.Builder()
+                val cameraProvider = future.get()
+                provider = cameraProvider
+                val previewUseCase = Preview.Builder().build().also {
+                    it.setSurfaceProvider(previewView.surfaceProvider)
+                }
+                val analysisUseCase = ImageAnalysis.Builder()
+                    .setTargetResolution(android.util.Size(480, 360))
+                    .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
                     .build()
-                    .also {
-                        it.setSurfaceProvider(
-                            previewView.surfaceProvider
-                        )
-                    }
-
-                val analysis = ImageAnalysis.Builder()
-                    .setTargetResolution(
-                        android.util.Size(480, 360)
-                    )
-                    .setBackpressureStrategy(
-                        ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST
-                    )
-                    .build()
-
-                val analyzer = FaceDetectionAnalyzer(
-                    onFacesDetected = {
-                        latestFacesCallback.value(it)
-                    },
-                    onError = {
-                        latestErrorCallback.value(it)
-                    }
+                val faceAnalyzer = FaceDetectionAnalyzer(
+                    context = context,
+                    onEmbeddings = { latestEmbeddings.value(it) },
+                    onError = { latestError.value(it) }
                 )
-
-                previewUseCase = preview
-                analysisUseCase = analysis
-                faceAnalyzer = analyzer
-
-                analysis.setAnalyzer(
-                    cameraExecutor,
-                    analyzer
-                )
-
-                provider.bindToLifecycle(
+                preview = previewUseCase
+                analysis = analysisUseCase
+                analyzer = faceAnalyzer
+                analysisUseCase.setAnalyzer(cameraExecutor, faceAnalyzer)
+                cameraProvider.bindToLifecycle(
                     lifecycleOwner,
                     CameraSelector.DEFAULT_FRONT_CAMERA,
-                    preview,
-                    analysis
+                    previewUseCase,
+                    analysisUseCase
                 )
-
             } catch (error: Exception) {
-                analysisUseCase?.clearAnalyzer()
-                faceAnalyzer?.close()
-                latestErrorCallback.value(error)
+                analysis?.clearAnalyzer()
+                analyzer?.close()
+                latestError.value(error)
             }
-
         }, ContextCompat.getMainExecutor(context))
 
         onDispose {
             disposed = true
-
-            analysisUseCase?.clearAnalyzer()
-
-            val preview = previewUseCase
-            val analysis = analysisUseCase
-
+            analysis?.clearAnalyzer()
             if (preview != null && analysis != null) {
-                cameraProvider?.unbind(preview, analysis)
+                provider?.unbind(preview, analysis)
             }
-
-            faceAnalyzer?.close()
+            analyzer?.close()
         }
     }
 
-    AndroidView(
-        factory = { previewView },
-        modifier = modifier
-    )
+    AndroidView(factory = { previewView }, modifier = modifier)
 }
