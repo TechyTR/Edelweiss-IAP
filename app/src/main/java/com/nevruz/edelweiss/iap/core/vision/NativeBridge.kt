@@ -1,8 +1,8 @@
 package com.nevruz.edelweiss.iap.core.vision
 
 /**
- * JNI boundary for the native C++ vision engine.
- * Keep native processing optional until profiling shows it is needed.
+ * JNI boundary for the native C++ vision helpers.
+ * Native quality scoring is only a frame-quality heuristic, not identity recognition.
  */
 object NativeBridge {
     init {
@@ -10,4 +10,7 @@ object NativeBridge {
     }
 
     external fun engineVersion(): String
+
+    /** Returns a rough 0..1 exposure/contrast score for a Y-plane byte array. */
+    external fun frameLumaQuality(luma: ByteArray): Float
 }
