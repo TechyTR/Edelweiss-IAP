@@ -14,18 +14,19 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import com.nevruz.edelweiss.iap.core.vision.FaceDetectionAnalyzer
+import com.nevruz.edelweiss.iap.core.vision.IrisFrameResult
+import com.nevruz.edelweiss.iap.core.vision.IrisLandmarkAnalyzer
 import java.util.concurrent.Executors
 
 @Composable
 fun FrontCameraPreview(
     modifier: Modifier = Modifier,
-    onEmbeddings: (List<FloatArray>) -> Unit,
+    onIrisFrame: (IrisFrameResult) -> Unit,
     onCameraError: (Exception) -> Unit
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
-    val latestEmbeddings = rememberUpdatedState(onEmbeddings)
+    val latestFrame = rememberUpdatedState(onIrisFrame)
     val latestError = rememberUpdatedState(onCameraError)
     val cameraExecutor = remember { Executors.newSingleThreadExecutor() }
     val previewView = remember {
@@ -45,7 +46,7 @@ fun FrontCameraPreview(
         var provider: ProcessCameraProvider? = null
         var preview: Preview? = null
         var analysis: ImageAnalysis? = null
-        var analyzer: FaceDetectionAnalyzer? = null
+        var analyzer: IrisLandmarkAnalyzer? = null
 
         future.addListener({
             if (disposed) return@addListener
@@ -56,18 +57,18 @@ fun FrontCameraPreview(
                     it.setSurfaceProvider(previewView.surfaceProvider)
                 }
                 val analysisUseCase = ImageAnalysis.Builder()
-                    .setTargetResolution(android.util.Size(480, 360))
+                    .setTargetResolution(android.util.Size(1280, 720))
                     .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
                     .build()
-                val faceAnalyzer = FaceDetectionAnalyzer(
+                val irisAnalyzer = IrisLandmarkAnalyzer(
                     context = context,
-                    onEmbeddings = { latestEmbeddings.value(it) },
+                    onResult = { latestFrame.value(it) },
                     onError = { latestError.value(it) }
                 )
                 preview = previewUseCase
                 analysis = analysisUseCase
-                analyzer = faceAnalyzer
-                analysisUseCase.setAnalyzer(cameraExecutor, faceAnalyzer)
+                analyzer = irisAnalyzer
+                analysisUseCase.setAnalyzer(cameraExecutor, irisAnalyzer)
                 cameraProvider.bindToLifecycle(
                     lifecycleOwner,
                     CameraSelector.DEFAULT_FRONT_CAMERA,
