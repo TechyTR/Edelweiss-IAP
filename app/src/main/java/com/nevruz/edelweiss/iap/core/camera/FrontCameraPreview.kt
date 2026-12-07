@@ -84,8 +84,10 @@ fun FrontCameraPreview(
         onDispose {
             disposed = true
             analysis?.clearAnalyzer()
-            if (preview != null && analysis != null) {
-                provider?.unbind(preview, analysis)
+            val previewToUnbind = preview
+            val analysisToUnbind = analysis
+            if (previewToUnbind != null && analysisToUnbind != null) {
+                provider?.unbind(previewToUnbind, analysisToUnbind)
             }
             analyzer?.close()
         }
