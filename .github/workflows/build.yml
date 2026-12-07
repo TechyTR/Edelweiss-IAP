@@ -50,11 +50,11 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.11.1'
-      - name: Fetch pinned MobileFaceNet model
+      - name: Fetch and verify pinned MediaPipe Face Landmarker model
         run: |
           mkdir -p app/src/main/assets
-          curl --fail --location --retry 3 "https://raw.githubusercontent.com/hugocornellier/face_detection_tflite/b94c88de9fd9ae0b0faee156693de90ea707319e/assets/models/mobilefacenet.tflite" --output app/src/main/assets/mobilefacenet.tflite
-          python3 tools/validate_model.py app/src/main/assets/mobilefacenet.tflite
+          curl --fail --location --retry 3 "https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task" --output app/src/main/assets/face_landmarker.task
+          echo "64184e229b263107bc2b804c6625db1341ff2bb731874b0bcc2fe6544e0bc9ff  app/src/main/assets/face_landmarker.task" | sha256sum --check
       - name: Build debug APK
         run: gradle --no-daemon --stacktrace assembleDebug
       - name: Upload debug APK
