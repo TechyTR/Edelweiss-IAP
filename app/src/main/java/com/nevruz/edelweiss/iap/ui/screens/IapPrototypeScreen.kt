@@ -1,27 +1,29 @@
 package com.nevruz.edelweiss.iap.ui.screens
 
 import android.Manifest
+import android.app.Activity
 import android.content.pm.PackageManager
 import android.os.Handler
 import android.os.Looper
+import android.view.WindowManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
-import androidx.compose.runtime.snapshots.SnapshotStateList
-import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -29,61 +31,60 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import com.nevruz.edelweiss.iap.R
 import com.nevruz.edelweiss.iap.core.camera.FrontCameraPreview
-import com.nevruz.edelweiss.iap.features.recognition.FaceIdentityStore
-import com.nevruz.edelweiss.iap.features.recognition.IdentityState
-
-private enum class IapStage { PERMISSION, ENROLLMENT, ENROLLMENT_COMPLETE, TEST }
-
-private const val REQUIRED_SAMPLES = 5
+import com.nevruz.edelweiss.iap.core.vision.IrisFrameResult
 
 @Composable
 fun IapPrototypeScreen() {
     val context = LocalContext.current
-    val identityStore = remember(context) { FaceIdentityStore(context) }
+    val view = LocalView.current
     val mainHandler = remember { Handler(Looper.getMainLooper()) }
 
     var hasCameraPermission by remember {
-        mutableStateOf(ContextCompat.checkSelfPermission(
-            context, Manifest.permission.CAMERA
-        ) == PackageManager.PERMISSION_GRANTED)
-    }
-    var hasIdentity by remember { mutableStateOf(identityStore.load() != null) }
-    var stage by remember {
         mutableStateOf(
-            when {
-                !hasCameraPermission -> IapStage.PERMISSION
-                hasIdentity -> IapStage.TEST
-                else -> IapStage.ENROLLMENT
-            }
+            ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) ==
+                PackageManager.PERMISSION_GRANTED
         )
     }
-    var captureStarted by remember { mutableStateOf(false) }
-    var faceCount by remember { mutableIntStateOf(0) }
-    var cameraError by remember { mutableStateOf<String?>(null) }
     var permissionDenied by remember { mutableStateOf(false) }
-    val enrollmentSamples: SnapshotStateList<FloatArray> = remember { mutableStateListOf() }
-    val identityResults = remember { mutableStateListOf<IdentityState>() }
+    var cameraError by remember { mutableStateOf<String?>(null) }
+    var frame by remember { mutableStateOf<IrisFrameResult?>(null) }
+    var screenLight by remember { mutableStateOf(false) }
+    var manualLightOverride by remember { mutableStateOf<Boolean?>(null) }
+    val lightEnabled = manualLightOverride ?: screenLight
 
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { granted ->
         hasCameraPermission = granted
         permissionDenied = !granted
-        if (granted) {
-            hasIdentity = identityStore.load() != null
-            stage = if (hasIdentity) IapStage.TEST else IapStage.ENROLLMENT
+    }
+
+    DisposableEffect(lightEnabled) {
+        val window = (view.context as? Activity)?.window
+        val previous = window?.attributes?.screenBrightness
+            ?: WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+        window?.let {
+            val attributes = it.attributes
+            attributes.screenBrightness = if (lightEnabled) 1f else previous
+            it.attributes = attributes
+        }
+        onDispose {
+            window?.let {
+                val attributes = it.attributes
+                attributes.screenBrightness = previous
+                it.attributes = attributes
+            }
         }
     }
 
-    Box(Modifier.fillMaxSize().background(Color(0xFF07110D))) {
-        if (!hasCameraPermission || stage == IapStage.PERMISSION) {
+    Box(Modifier.fillMaxSize().background(Color(0xFF050806))) {
+        if (!hasCameraPermission) {
             Column(
                 Modifier.align(Alignment.Center).padding(28.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center
+                horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                Text(stringResource(R.string.camera_permission_title),
-                    color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+                Text(stringResource(R.string.camera_permission_title), color = Color.White,
+                    fontSize = 24.sp, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.height(12.dp))
                 Text(stringResource(R.string.camera_permission_message),
                     color = Color(0xFFB8C9BE), fontSize = 14.sp)
@@ -100,75 +101,67 @@ fun IapPrototypeScreen() {
         } else {
             FrontCameraPreview(
                 modifier = Modifier.fillMaxSize(),
-                onEmbeddings = { embeddings ->
+                onIrisFrame = { result ->
                     mainHandler.post {
-                        faceCount = embeddings.size
-                        cameraError = null
-                        when (stage) {
-                            IapStage.ENROLLMENT -> {
-                                if (captureStarted && embeddings.size == 1 &&
-                                    enrollmentSamples.size < REQUIRED_SAMPLES) {
-                                    enrollmentSamples.add(embeddings.first())
-                                    if (enrollmentSamples.size == REQUIRED_SAMPLES) {
-                                        try {
-                                            identityStore.save(
-                                                FaceIdentityStore.averageNormalized(enrollmentSamples)
-                                            )
-                                            hasIdentity = true
-                                            captureStarted = false
-                                            stage = IapStage.ENROLLMENT_COMPLETE
-                                        } catch (error: Exception) {
-                                            cameraError = "Yüz kaydı kaydedilemedi: ${error.localizedMessage}"
-                                            enrollmentSamples.clear()
-                                            captureStarted = false
-                                        }
-                                    }
-                                }
+                        frame = result
+                        if (manualLightOverride == null) {
+                            screenLight = when {
+                                result.averageLuma < 62 -> true
+                                result.averageLuma > 92 -> false
+                                else -> screenLight
                             }
-                            IapStage.TEST -> {
-                                val saved = identityStore.load()
-                                identityResults.clear()
-                                embeddings.forEach { embedding ->
-                                    val score = saved?.let {
-                                        FaceIdentityStore.cosineSimilarity(it, embedding)
-                                    }
-                                    identityResults.add(FaceIdentityStore.classify(score))
-                                }
-                            }
-                            else -> Unit
                         }
+                        cameraError = null
                     }
                 },
                 onCameraError = { error ->
                     mainHandler.post {
-                        cameraError = error.localizedMessage ?: "Kamera veya MobileFaceNet başlatılamadı."
+                        cameraError = error.localizedMessage ?: "İris takip modeli başlatılamadı."
                     }
                 }
             )
 
-            Column(
-                Modifier.align(Alignment.TopCenter).fillMaxWidth().padding(16.dp)
-            ) {
-                Surface(color = Color(0xE60B1C13), shape = RoundedCornerShape(16.dp)) {
-                    Column(Modifier.padding(16.dp)) {
-                        Text("IRIS PRIVACY · FACE ID", color = Color.White,
-                            fontSize = 19.sp, fontWeight = FontWeight.SemiBold)
-                        Spacer(Modifier.height(6.dp))
-                        val heading = when (stage) {
-                            IapStage.ENROLLMENT -> "Yüz kaydı"
-                            IapStage.ENROLLMENT_COMPLETE -> "Kayıt tamamlandı"
-                            IapStage.TEST -> "Canlı kimlik kontrolü"
-                            else -> ""
+            if (lightEnabled) {
+                Box(Modifier.fillMaxSize().background(Color(0xFFFFD27A).copy(alpha = 0.16f)))
+            }
+
+            frame?.let { current ->
+                Canvas(Modifier.fillMaxSize()) {
+                    val sourceWidth = current.frameWidth.toFloat()
+                    val sourceHeight = current.frameHeight.toFloat()
+                    if (sourceWidth > 0f && sourceHeight > 0f) {
+                        val scale = maxOf(size.width / sourceWidth, size.height / sourceHeight)
+                        val offsetX = (size.width - sourceWidth * scale) / 2f
+                        val offsetY = (size.height - sourceHeight * scale) / 2f
+                        current.eyes.forEach { eye ->
+                            val px = (1f - eye.x) * sourceWidth * scale + offsetX
+                            val py = eye.y * sourceHeight * scale + offsetY
+                            val radius = (eye.diameterPx * scale * 0.75f).coerceIn(7f, 24f)
+                            drawCircle(Color(0xFFFFD27A), radius, Offset(px, py), style = Stroke(2.5f))
+                            drawCircle(Color(0xFFFFD27A), 3.5f, Offset(px, py))
                         }
-                        Text(heading, color = Color(0xFF8AF0B5),
+                    }
+                }
+            }
+
+            Column(
+                Modifier.align(Alignment.TopCenter).fillMaxWidth().padding(14.dp)
+            ) {
+                Surface(color = Color(0xE6101914), shape = RoundedCornerShape(18.dp)) {
+                    Column(Modifier.padding(16.dp)) {
+                        Text("IRIS PRIVACY", color = Color.White, fontSize = 19.sp,
+                            fontWeight = FontWeight.Bold)
+                        Spacer(Modifier.height(5.dp))
+                        Text("İris görüntüsü analizi", color = Color(0xFFFFD27A),
                             fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                        Spacer(Modifier.height(6.dp))
+                        Spacer(Modifier.height(5.dp))
                         Text(
-                            when (stage) {
-                                IapStage.ENROLLMENT -> "Yüzünü kadrajın ortasında tut. Kayıt başlatıldığında beş yüz örneği alınacak."
-                                IapStage.ENROLLMENT_COMPLETE -> "Yüz vektörün cihazda şifreli olarak saklandı. Test ekranına geçebilirsin."
-                                IapStage.TEST -> "Kamera görüntüsü MobileFaceNet ile analiz ediliyor. Sonuçlar her algılanan yüz için listelenir."
-                                else -> ""
+                            when {
+                                cameraError != null -> cameraError!!
+                                frame == null -> "Kamera hazırlanıyor…"
+                                frame!!.faceCount == 0 -> "Gözlerini kameraya doğru hizala."
+                                frame!!.eyes.size < 2 -> "Göz bölgesi bulundu; iris ayrıntısı doğrulanıyor."
+                                else -> "İki iris bölgesi takip ediliyor. Kimlik eşleştirme henüz etkin değil."
                             },
                             color = Color(0xFFD4E4DA), fontSize = 13.sp
                         )
@@ -176,79 +169,31 @@ fun IapPrototypeScreen() {
                 }
             }
 
-            Column(
-                Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(16.dp)
-            ) {
+            Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(14.dp)) {
                 Surface(color = Color(0xF0101914), shape = RoundedCornerShape(18.dp)) {
-                    Column(Modifier.padding(16.dp)) {
-                        Text("Algılanan yüz: $faceCount",
-                            color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-                        if (cameraError != null) {
-                            Spacer(Modifier.height(6.dp))
-                            Text(cameraError!!, color = Color(0xFFFF9999), fontSize = 12.sp)
+                    Column(Modifier.padding(15.dp)) {
+                        Text(
+                            "Işık seviyesi: ${frame?.averageLuma ?: 0} / 255",
+                            color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold
+                        )
+                        Spacer(Modifier.height(5.dp))
+                        Text(
+                            if (lightEnabled) "Sıcak ekran aydınlatması açık"
+                            else "Ortam yeterince aydınlık",
+                            color = Color(0xFFFFD27A), fontSize = 12.sp
+                        )
+                        Spacer(Modifier.height(9.dp))
+                        OutlinedButton(
+                            onClick = { manualLightOverride = !lightEnabled },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(if (lightEnabled) "Ekran ışığını kapat" else "Sıcak ekran ışığını aç")
                         }
-                        when (stage) {
-                            IapStage.ENROLLMENT -> {
-                                Spacer(Modifier.height(8.dp))
-                                Text(
-                                    if (captureStarted) "Yüz örnekleri alınıyor: ${enrollmentSamples.size}/$REQUIRED_SAMPLES"
-                                    else "Kayıt için tek bir yüzün algılanması gerekiyor.",
-                                    color = Color(0xFFD4E4DA), fontSize = 13.sp
-                                )
-                                Spacer(Modifier.height(10.dp))
-                                Button(
-                                    enabled = !captureStarted && faceCount == 1 && cameraError == null,
-                                    onClick = {
-                                        enrollmentSamples.clear()
-                                        captureStarted = true
-                                    },
-                                    modifier = Modifier.fillMaxWidth()
-                                ) { Text(if (captureStarted) "Örnekler alınıyor…" else "Yüzümü kaydet") }
-                            }
-                            IapStage.ENROLLMENT_COMPLETE -> {
-                                Spacer(Modifier.height(10.dp))
-                                Button(
-                                    onClick = {
-                                        identityResults.clear()
-                                        stage = IapStage.TEST
-                                    },
-                                    modifier = Modifier.fillMaxWidth()
-                                ) { Text("Devam et") }
-                            }
-                            IapStage.TEST -> {
-                                Spacer(Modifier.height(8.dp))
-                                if (identityResults.isEmpty()) {
-                                    Text("Henüz tanıma sonucu yok. Yüzünü kameraya göster.",
-                                        color = Color(0xFFD4E4DA), fontSize = 13.sp)
-                                } else {
-                                    LazyColumn(
-                                        modifier = Modifier.heightIn(max = 150.dp),
-                                        verticalArrangement = Arrangement.spacedBy(5.dp)
-                                    ) {
-                                        itemsIndexed(identityResults) { index, result ->
-                                            Text("Yüz ${index + 1}: ${result.name}",
-                                                color = when (result) {
-                                                    IdentityState.USER -> Color(0xFF8AF0B5)
-                                                    IdentityState.STRANGER -> Color(0xFFFF9999)
-                                                    IdentityState.UNKNOWN -> Color(0xFFFFD18A)
-                                                }, fontWeight = FontWeight.Bold)
-                                        }
-                                    }
-                                }
-                                Spacer(Modifier.height(10.dp))
-                                OutlinedButton(
-                                    onClick = {
-                                        identityStore.clear()
-                                        hasIdentity = false
-                                        identityResults.clear()
-                                        enrollmentSamples.clear()
-                                        stage = IapStage.ENROLLMENT
-                                    },
-                                    modifier = Modifier.fillMaxWidth()
-                                ) { Text("Yüz kaydını sıfırla") }
-                            }
-                            else -> Unit
-                        }
+                        Spacer(Modifier.height(5.dp))
+                        Text(
+                            "Not: Bu sürüm iris noktalarını ve görüntü kalitesini izler; USER / STRANGER kararı vermez. Doğrulanmış görünür-ışık iris eşleştiricisi henüz bağlanmadı.",
+                            color = Color(0xFFB8C9BE), fontSize = 11.sp
+                        )
                     }
                 }
             }
