@@ -47,9 +47,6 @@ dependencies {
     implementation("androidx.camera:camera-lifecycle:1.4.2")
     implementation("androidx.camera:camera-view:1.4.2")
 
-    // On-device face detection. This detects faces, not identities.
-    implementation("com.google.mlkit:face-detection:16.1.7")
-
-    // On-device MobileFaceNet inference (model downloaded and pinned by CI).
-    implementation("org.tensorflow:tensorflow-lite:2.16.1")
+    // 478-point face mesh with iris landmarks; tracking only, not identity recognition.
+    implementation("com.google.mediapipe:tasks-vision:0.10.21")
 }
