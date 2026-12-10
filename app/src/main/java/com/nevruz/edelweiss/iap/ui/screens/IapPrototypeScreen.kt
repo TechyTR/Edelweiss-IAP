@@ -9,10 +9,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Fingerprint
-import androidx.compose.material.icons.rounded.Home
-import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -129,12 +125,7 @@ private fun CameraPermissionStep(onRequest: () -> Unit) {
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
-        Icon(
-            imageVector = Icons.Rounded.Visibility,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.size(64.dp)
-        )
+        Text("◎", color = MaterialTheme.colorScheme.primary, fontSize = 64.sp)
         Spacer(Modifier.height(24.dp))
         Text("Iris Privacy", style = MaterialTheme.typography.headlineMedium)
         Spacer(Modifier.height(8.dp))
@@ -214,7 +205,7 @@ private fun EnrollmentStep(
             enabled = captureReady,
             modifier = Modifier.fillMaxWidth()
         ) {
-            Icon(Icons.Rounded.Fingerprint, contentDescription = null)
+            Text("◎", fontSize = 18.sp)
             Spacer(Modifier.width(8.dp))
             Text("Iris ID oluştur")
         }
@@ -248,13 +239,13 @@ private fun MainApp(
                 NavigationBarItem(
                     selected = page == AppPage.MENU,
                     onClick = { onPageChange(AppPage.MENU) },
-                    icon = { Icon(Icons.Rounded.Home, contentDescription = null) },
+                    icon = { Text("⌂", fontSize = 22.sp) },
                     label = { Text("Menü") }
                 )
                 NavigationBarItem(
                     selected = page == AppPage.TEST,
                     onClick = { onPageChange(AppPage.TEST) },
-                    icon = { Icon(Icons.Rounded.Visibility, contentDescription = null) },
+                    icon = { Text("◎", fontSize = 22.sp) },
                     label = { Text("Test") }
                 )
             }
@@ -274,7 +265,7 @@ private fun MainApp(
             AssistChip(
                 onClick = {},
                 label = { Text(irisId.ifBlank { "Iris ID bulunamadı" }) },
-                leadingIcon = { Icon(Icons.Rounded.Fingerprint, contentDescription = null) }
+                leadingIcon = { Text("◎") }
             )
             Spacer(Modifier.height(16.dp))
 
