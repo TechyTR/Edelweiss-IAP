@@ -36,10 +36,6 @@ fun FrontCameraPreview(
         }
     }
 
-    DisposableEffect(cameraExecutor) {
-        onDispose { cameraExecutor.shutdown() }
-    }
-
     DisposableEffect(previewView, lifecycleOwner, cameraExecutor) {
         val future = ProcessCameraProvider.getInstance(context)
         var disposed = false
@@ -52,7 +48,9 @@ fun FrontCameraPreview(
             if (disposed) return@addListener
             try {
                 val cameraProvider = future.get()
+                if (disposed) return@addListener
                 provider = cameraProvider
+
                 val previewUseCase = Preview.Builder().build().also {
                     it.setSurfaceProvider(previewView.surfaceProvider)
                 }
@@ -77,7 +75,10 @@ fun FrontCameraPreview(
                 )
             } catch (error: Exception) {
                 analysis?.clearAnalyzer()
-                analyzer?.close()
+                val toClose = analyzer
+                if (toClose != null) {
+                    cameraExecutor.execute { toClose.close() }
+                }
                 latestError.value(error)
             }
         }, ContextCompat.getMainExecutor(context))
@@ -85,12 +86,20 @@ fun FrontCameraPreview(
         onDispose {
             disposed = true
             analysis?.clearAnalyzer()
-            val previewToUnbind = preview
-            val analysisToUnbind = analysis
-            if (previewToUnbind != null && analysisToUnbind != null) {
-                provider?.unbind(previewToUnbind, analysisToUnbind)
+            val p = provider
+            val previewUseCase = preview
+            val analysisUseCase = analysis
+            if (p != null) {
+                if (previewUseCase != null) p.unbind(previewUseCase)
+                if (analysisUseCase != null) p.unbind(analysisUseCase)
             }
-            analyzer?.close()
+
+            // Close MediaPipe only after any in-flight analyzer task has finished.
+            val toClose = analyzer
+            if (toClose != null && !cameraExecutor.isShutdown) {
+                cameraExecutor.execute { toClose.close() }
+            }
+            cameraExecutor.shutdown()
         }
     }
 
