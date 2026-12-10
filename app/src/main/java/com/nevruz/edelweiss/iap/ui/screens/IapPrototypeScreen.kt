@@ -52,13 +52,12 @@ fun IapPrototypeScreen() {
     ) { granted ->
         cameraGranted = granted
         frame = null
+        cameraError = null
     }
 
     val quality = frame?.let { IrisCaptureQualityEvaluator.evaluate(it) }
     val captureReady = quality == IrisCaptureQuality.READY ||
         quality == IrisCaptureQuality.SINGLE_EYE_READY
-    val primary = MaterialTheme.colorScheme.primary
-    val muted = MaterialTheme.colorScheme.onSurfaceVariant
 
     Surface(
         modifier = Modifier.fillMaxSize(),
@@ -77,7 +76,7 @@ fun IapPrototypeScreen() {
                 onFrame = { frame = it },
                 onError = { cameraError = it.localizedMessage ?: "Kamera hatası" },
                 onSave = {
-                    // This creates a local profile ID only. No biometric template is claimed or stored.
+                    // A local profile ID only; no biometric template is claimed or stored.
                     val newId = "IRIS-" + UUID.randomUUID().toString()
                         .replace("-", "").take(8).uppercase()
                     prefs.edit()
@@ -211,7 +210,7 @@ private fun EnrollmentStep(
         }
         Spacer(Modifier.height(12.dp))
         Text(
-            "Şeffaflık notu: Bu sürüm iris noktalarını takip edip yerel bir ID oluşturur; henüz iris dokusu biyometrik şablonu kaydetmez ve kişiyi tanıyamaz.",
+            "Bu sürüm iris noktalarını takip edip yerel bir profil ID'si oluşturur; henüz iris dokusu şablonu kaydetmez ve kişiyi tanıyamaz.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center
@@ -233,43 +232,115 @@ private fun MainApp(
     onRequestCamera: () -> Unit,
     onReset: () -> Unit
 ) {
-    Scaffold(
-        bottomBar = {
-            NavigationBar {
-                NavigationBarItem(
-                    selected = page == AppPage.MENU,
-                    onClick = { onPageChange(AppPage.MENU) },
-                    icon = { Text("⌂", fontSize = 22.sp) },
-                    label = { Text("Menü") }
+    if (page == AppPage.TEST) {
+        Box(Modifier.fillMaxSize()) {
+            if (cameraGranted) {
+                FrontCameraPreview(
+                    modifier = Modifier.fillMaxSize(),
+                    onIrisFrame = onFrame,
+                    onCameraError = onError
                 )
-                NavigationBarItem(
-                    selected = page == AppPage.TEST,
-                    onClick = { onPageChange(AppPage.TEST) },
-                    icon = { Text("◎", fontSize = 22.sp) },
-                    label = { Text("Test") }
-                )
+            } else {
+                Column(
+                    Modifier.fillMaxSize().padding(24.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center
+                ) {
+                    Text("Kamera izni gerekli", style = MaterialTheme.typography.titleLarge)
+                    Spacer(Modifier.height(12.dp))
+                    Button(onClick = onRequestCamera) { Text("Kamera izni ver") }
+                }
+            }
+
+            Surface(
+                modifier = Modifier.align(Alignment.TopStart).padding(16.dp),
+                shape = RoundedCornerShape(50),
+                color = Color(0xCC101114)
+            ) {
+                TextButton(onClick = { onPageChange(AppPage.MENU) }) {
+                    Text("‹  MENÜ", color = Color.White, fontWeight = FontWeight.SemiBold)
+                }
+            }
+
+            Surface(
+                modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth(),
+                color = Color(0xE6101114)
+            ) {
+                Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 16.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column {
+                            Text(
+                                "KİMLİK TEŞHİSİ",
+                                color = Color(0xFFB8C7FF),
+                                style = MaterialTheme.typography.labelMedium
+                            )
+                            Text(
+                                "UNKNOWN",
+                                color = Color.White,
+                                style = MaterialTheme.typography.headlineMedium,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                        Text(
+                            "${frame?.eyes?.size ?: 0}/2 göz noktası",
+                            color = Color.White,
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        cameraError ?: quality?.messageTr ?: "Kamera görüntüsü analiz ediliyor…",
+                        color = Color(0xFFD0D2DA),
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    Text(
+                        "Iris dokusu eşleştirmesi henüz etkin değil. Bu nedenle USER / STRANGER kararı üretilemiyor.",
+                        color = Color(0xFFD0D2DA),
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
             }
         }
-    ) { padding ->
-        Column(
-            modifier = Modifier.fillMaxSize().padding(padding)
-                .verticalScroll(rememberScrollState()).padding(20.dp)
-        ) {
-            Text("IRIS PRIVACY", style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.primary)
-            Text(
-                if (page == AppPage.MENU) "Kontrol merkezi" else "Canlı test",
-                style = MaterialTheme.typography.headlineMedium
-            )
-            Spacer(Modifier.height(8.dp))
-            AssistChip(
-                onClick = {},
-                label = { Text(irisId.ifBlank { "Iris ID bulunamadı" }) },
-                leadingIcon = { Text("◎") }
-            )
-            Spacer(Modifier.height(16.dp))
-
-            if (page == AppPage.MENU) {
+    } else {
+        Scaffold(
+            bottomBar = {
+                NavigationBar {
+                    NavigationBarItem(
+                        selected = true,
+                        onClick = { onPageChange(AppPage.MENU) },
+                        icon = { Text("⌂", fontSize = 22.sp) },
+                        label = { Text("Menü") }
+                    )
+                    NavigationBarItem(
+                        selected = false,
+                        onClick = { onPageChange(AppPage.TEST) },
+                        icon = { Text("◎", fontSize = 22.sp) },
+                        label = { Text("Test") }
+                    )
+                }
+            }
+        ) { padding ->
+            Column(
+                modifier = Modifier.fillMaxSize().padding(padding)
+                    .verticalScroll(rememberScrollState()).padding(20.dp)
+            ) {
+                Text(
+                    "IRIS PRIVACY",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.primary
+                )
+                Text("Kontrol merkezi", style = MaterialTheme.typography.headlineMedium)
+                Spacer(Modifier.height(8.dp))
+                AssistChip(
+                    onClick = {},
+                    label = { Text(irisId.ifBlank { "Iris ID bulunamadı" }) },
+                    leadingIcon = { Text("◎") }
+                )
+                Spacer(Modifier.height(16.dp))
                 InfoCard(
                     title = "Iris ID profili",
                     body = "Bu cihazda oluşturulan yerel profil: $irisId"
@@ -285,64 +356,7 @@ private fun MainApp(
                 OutlinedButton(onClick = onReset, modifier = Modifier.fillMaxWidth()) {
                     Text("Iris ID kaydını sıfırla")
                 }
-            } else {
-                Card(shape = RoundedCornerShape(24.dp), modifier = Modifier.fillMaxWidth()) {
-                    Column(Modifier.padding(18.dp)) {
-                        Text("Teşhis sonucu", style = MaterialTheme.typography.titleMedium)
-                        Text(
-                            "UNKNOWN",
-                            style = MaterialTheme.typography.headlineMedium,
-                            color = MaterialTheme.colorScheme.primary,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Text(
-                            "Güvenilir iris eşleştirmesi etkin olmadığı için USER veya STRANGER kararı verilmiyor.",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-                Spacer(Modifier.height(16.dp))
-                if (!cameraGranted) {
-                    Button(onClick = onRequestCamera, modifier = Modifier.fillMaxWidth()) {
-                        Text("Kamera iznini yeniden ver")
-                    }
-                } else {
-                    Card(shape = RoundedCornerShape(24.dp), modifier = Modifier.fillMaxWidth()) {
-                        Box(Modifier.fillMaxWidth().height(340.dp)) {
-                            FrontCameraPreview(
-                                modifier = Modifier.fillMaxSize(),
-                                onIrisFrame = onFrame,
-                                onCameraError = onError
-                            )
-                            Surface(
-                                modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth(),
-                                color = Color(0xCC101114)
-                            ) {
-                                Column(Modifier.padding(12.dp)) {
-                                    Text(
-                                        cameraError ?: quality?.messageTr ?: "Kamera hazırlanıyor…",
-                                        color = Color.White,
-                                        style = MaterialTheme.typography.bodySmall
-                                    )
-                                    Text(
-                                        "İris noktası: ${frame?.eyes?.size ?: 0}/2",
-                                        color = MaterialTheme.colorScheme.primary,
-                                        style = MaterialTheme.typography.labelLarge
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-                Spacer(Modifier.height(12.dp))
-                Text(
-                    "Bu ekran şu anda görüntü kalitesi ve landmark takibi yapar; kimlik doğrulaması yapmaz.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
             }
-            Spacer(Modifier.height(24.dp))
         }
     }
 }
@@ -356,8 +370,11 @@ private fun InfoCard(title: String, body: String) {
         Column(Modifier.padding(18.dp)) {
             Text(title, style = MaterialTheme.typography.titleMedium)
             Spacer(Modifier.height(6.dp))
-            Text(body, style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(
+                body,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
         }
     }
 }
