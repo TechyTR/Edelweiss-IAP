@@ -1,32 +1,40 @@
 package com.nevruz.edelweiss.iap.ui
 
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
-import androidx.compose.runtime.*
+import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.material3.dynamicDarkColorScheme
 import com.nevruz.edelweiss.iap.ui.screens.IapPrototypeScreen
 
-private data class Palette(val primary: Color, val background: Color, val surface: Color)
-private fun palette(name: String) = when (name) {
-    "Material" -> Palette(Color(0xFFB8C7FF), Color(0xFF101114), Color(0xFF1B1C20))
-    "Emerald" -> Palette(Color(0xFF63E6A4), Color(0xFF07110D), Color(0xFF101A15))
-    else -> Palette(Color(0xFFB8C7FF), Color.Black, Color(0xFF0B0B0D))
-}
+private val IrisColorScheme = darkColorScheme(
+    primary = Color(0xFFB8C7FF),
+    onPrimary = Color(0xFF142B60),
+    secondary = Color(0xFFBEC6DC),
+    background = Color(0xFF101114),
+    surface = Color(0xFF191B20),
+    surfaceVariant = Color(0xFF414752),
+    onSurface = Color(0xFFE2E2E9),
+    onBackground = Color(0xFFE2E2E9)
+)
+
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val prefs = getSharedPreferences("iris_privacy_settings", MODE_PRIVATE)
         setContent {
-            var theme by remember { mutableStateOf(prefs.getString("theme", "AMOLED") ?: "AMOLED") }
-            val p = palette(theme)
-            MaterialTheme(colorScheme = darkColorScheme(primary=p.primary, background=p.background, surface=p.surface)) {
-                IapPrototypeScreen(theme, onThemeChange = {
-                    theme = it
-                    prefs.edit().putString("theme", it).apply()
-                })
+            val scheme = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                dynamicDarkColorScheme(this)
+            } else {
+                IrisColorScheme
+            }
+            MaterialTheme(colorScheme = scheme) {
+                IapPrototypeScreen()
             }
         }
     }
