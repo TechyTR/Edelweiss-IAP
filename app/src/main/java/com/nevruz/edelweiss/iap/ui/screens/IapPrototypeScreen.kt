@@ -75,7 +75,7 @@ fun IapPrototypeScreen() {
                 captureReady = captureReady,
                 error = cameraError,
                 onFrame = { frame = it },
-                onError = { cameraError = it },
+                onError = { cameraError = it.localizedMessage ?: "Kamera hatası" },
                 onSave = {
                     // This creates a local profile ID only. No biometric template is claimed or stored.
                     val newId = "IRIS-" + UUID.randomUUID().toString()
@@ -100,7 +100,7 @@ fun IapPrototypeScreen() {
                 cameraError = cameraError,
                 onPageChange = { page = it },
                 onFrame = { frame = it },
-                onError = { cameraError = it },
+                onError = { cameraError = it.localizedMessage ?: "Kamera hatası" },
                 onRequestCamera = { cameraPermission.launch(Manifest.permission.CAMERA) },
                 onReset = {
                     prefs.edit()
