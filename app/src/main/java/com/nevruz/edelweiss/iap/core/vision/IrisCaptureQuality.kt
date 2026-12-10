@@ -6,7 +6,8 @@ package com.nevruz.edelweiss.iap.core.vision
  */
 enum class IrisCaptureQuality(val messageTr: String) {
     NO_FACE("Yüz algılanmadı; kameraya hizalan."),
-    EYES_NOT_VISIBLE("İki göz de net algılanamadı."),
+    EYES_NOT_VISIBLE("Göz/iris algılanamadı; kameraya hizalan."),
+    SINGLE_EYE_READY("Tek iris görünür durumda; tek-göz takibi sürüyor."),
     TOO_DARK("Görüntü çok karanlık; ortam ışığını artır."),
     TOO_BRIGHT("Görüntü aşırı parlak; ışığı azalt."),
     IRIS_TOO_SMALL("İris görüntüsü küçük; kameraya biraz yaklaş."),
@@ -20,12 +21,12 @@ object IrisCaptureQualityEvaluator {
 
     fun evaluate(frame: IrisFrameResult): IrisCaptureQuality {
         if (frame.faceCount <= 0) return IrisCaptureQuality.NO_FACE
-        if (frame.eyes.size < 2) return IrisCaptureQuality.EYES_NOT_VISIBLE
+        if (frame.eyes.isEmpty()) return IrisCaptureQuality.EYES_NOT_VISIBLE
         if (frame.averageLuma < MIN_LUMA) return IrisCaptureQuality.TOO_DARK
         if (frame.averageLuma > MAX_LUMA) return IrisCaptureQuality.TOO_BRIGHT
-        if (frame.eyes.take(2).any { it.diameterPx < MIN_IRIS_DIAMETER_PX }) {
+        if (frame.eyes.any { it.diameterPx < MIN_IRIS_DIAMETER_PX }) {
             return IrisCaptureQuality.IRIS_TOO_SMALL
         }
-        return IrisCaptureQuality.READY
+        return if (frame.eyes.size == 1) IrisCaptureQuality.SINGLE_EYE_READY else IrisCaptureQuality.READY
     }
 }
