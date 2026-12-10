@@ -163,6 +163,8 @@ fun IapPrototypeScreen() {
                                 frame == null -> "Kamera hazırlanıyor…"
                                 IrisCaptureQualityEvaluator.evaluate(frame!!) != IrisCaptureQuality.READY ->
                                     IrisCaptureQualityEvaluator.evaluate(frame!!).messageTr
+                                IrisCaptureQualityEvaluator.evaluate(frame!!) == IrisCaptureQuality.SINGLE_EYE_READY ->
+                                    "Tek iris takip ediliyor. Diğer gözün görünmesi zorunlu değil; kimlik eşleştirme henüz etkin değil."
                                 else -> "İris noktaları takip ediliyor. Kimlik eşleştirme henüz etkin değil."
                             },
                             color = Color(0xFFD4E4DA), fontSize = 13.sp
