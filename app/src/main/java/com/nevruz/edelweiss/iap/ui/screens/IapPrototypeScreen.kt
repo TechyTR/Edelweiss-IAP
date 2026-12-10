@@ -5,13 +5,14 @@ import android.content.Context
 import android.content.pm.PackageManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Fingerprint
+import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -19,142 +20,353 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import com.nevruz.edelweiss.iap.core.camera.FrontCameraPreview
+import com.nevruz.edelweiss.iap.core.vision.IrisCaptureQuality
 import com.nevruz.edelweiss.iap.core.vision.IrisCaptureQualityEvaluator
 import com.nevruz.edelweiss.iap.core.vision.IrisFrameResult
+import java.util.UUID
 
-private enum class Tab { MENU, TEST }
+private enum class AppPage { MENU, TEST }
 
 @Composable
-fun IapPrototypeScreen(themeName: String, onThemeChange: (String) -> Unit) {
+fun IapPrototypeScreen() {
     val context = LocalContext.current
-    val prefs = remember { context.getSharedPreferences("iris_privacy_identity", Context.MODE_PRIVATE) }
+    val prefs = remember {
+        context.getSharedPreferences("iris_privacy_identity", Context.MODE_PRIVATE)
+    }
+    var enrolled by remember { mutableStateOf(prefs.getBoolean("iris_onboarding_complete", false)) }
     var irisId by remember { mutableStateOf(prefs.getString("iris_id", "").orEmpty()) }
-    var input by remember { mutableStateOf("") }
-    var tab by remember { mutableStateOf(Tab.MENU) }
+    var cameraGranted by remember {
+        mutableStateOf(
+            ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) ==
+                PackageManager.PERMISSION_GRANTED
+        )
+    }
+    var page by remember { mutableStateOf(AppPage.MENU) }
     var frame by remember { mutableStateOf<IrisFrameResult?>(null) }
-    var error by remember { mutableStateOf<String?>(null) }
-    var permitted by remember { mutableStateOf(ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) }
-    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { permitted = it }
-    val accent = MaterialTheme.colorScheme.primary
-    val muted = Color(0xFF9AA0AA)
+    var cameraError by remember { mutableStateOf<String?>(null) }
 
-    Surface(Modifier.fillMaxSize(), color=MaterialTheme.colorScheme.background) {
-        if (irisId.isBlank()) {
-            Column(Modifier.fillMaxSize().padding(26.dp).verticalScroll(rememberScrollState()), horizontalAlignment=Alignment.CenterHorizontally, verticalArrangement=Arrangement.Center) {
-                Box(Modifier.size(78.dp).clip(CircleShape).background(accent.copy(alpha=.14f)), contentAlignment=Alignment.Center) {
-                    Text("I", color=accent, fontSize=38.sp, fontWeight=FontWeight.Bold)
+    val cameraPermission = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        cameraGranted = granted
+        frame = null
+    }
+
+    val quality = frame?.let { IrisCaptureQualityEvaluator.evaluate(it) }
+    val captureReady = quality == IrisCaptureQuality.READY ||
+        quality == IrisCaptureQuality.SINGLE_EYE_READY
+    val primary = MaterialTheme.colorScheme.primary
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+
+    Surface(
+        modifier = Modifier.fillMaxSize(),
+        color = MaterialTheme.colorScheme.background
+    ) {
+        when {
+            !enrolled && !cameraGranted -> CameraPermissionStep(
+                onRequest = { cameraPermission.launch(Manifest.permission.CAMERA) }
+            )
+
+            !enrolled -> EnrollmentStep(
+                frame = frame,
+                quality = quality,
+                captureReady = captureReady,
+                error = cameraError,
+                onFrame = { frame = it },
+                onError = { cameraError = it },
+                onSave = {
+                    // This creates a local profile ID only. No biometric template is claimed or stored.
+                    val newId = "IRIS-" + UUID.randomUUID().toString()
+                        .replace("-", "").take(8).uppercase()
+                    prefs.edit()
+                        .putString("iris_id", newId)
+                        .putBoolean("iris_onboarding_complete", true)
+                        .putString("iris_capture_state", "landmarks_only")
+                        .apply()
+                    irisId = newId
+                    enrolled = true
+                    page = AppPage.MENU
                 }
-                Spacer(Modifier.height(22.dp))
-                Text("IRIS PRIVACY", color=MaterialTheme.colorScheme.onBackground, fontSize=25.sp, fontWeight=FontWeight.Bold, letterSpacing=2.sp)
-                Text("Önce Iris ID'ni oluştur.", color=accent, fontSize=14.sp)
-                Spacer(Modifier.height(24.dp))
-                Surface(color=MaterialTheme.colorScheme.surface, shape=RoundedCornerShape(22.dp)) {
-                    Column(Modifier.fillMaxWidth().padding(18.dp)) {
-                        Text("Iris ID", fontWeight=FontWeight.SemiBold)
-                        Spacer(Modifier.height(10.dp))
-                        BasicTextField(input, { input=it.take(24) }, singleLine=true, textStyle=TextStyle(color=MaterialTheme.colorScheme.onSurface, fontSize=17.sp), modifier=Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.background, RoundedCornerShape(12.dp)).padding(14.dp), decorationBox={ inner -> if(input.isBlank()) Text("Örn. nevruz_01", color=muted); inner() })
-                        Spacer(Modifier.height(12.dp))
-                        Text("Bu yalnızca cihazında saklanan profil kimliğidir. Henüz iris biyometrisi kaydedilmez.", color=muted, fontSize=12.sp)
-                        Spacer(Modifier.height(18.dp))
-                        Button(onClick={ val id=input.trim(); if(id.length>=3){ prefs.edit().putString("iris_id",id).apply(); irisId=id } }, enabled=input.trim().length>=3, modifier=Modifier.fillMaxWidth(), shape=RoundedCornerShape(14.dp)) { Text("Iris ID oluştur") }
-                    }
+            )
+
+            else -> MainApp(
+                irisId = irisId,
+                page = page,
+                frame = frame,
+                quality = quality,
+                cameraGranted = cameraGranted,
+                cameraError = cameraError,
+                onPageChange = { page = it },
+                onFrame = { frame = it },
+                onError = { cameraError = it },
+                onRequestCamera = { cameraPermission.launch(Manifest.permission.CAMERA) },
+                onReset = {
+                    prefs.edit()
+                        .remove("iris_id")
+                        .remove("iris_onboarding_complete")
+                        .remove("iris_capture_state")
+                        .apply()
+                    irisId = ""
+                    enrolled = false
+                    frame = null
+                    page = AppPage.MENU
                 }
-                Spacer(Modifier.height(14.dp))
-                Text("Ücretsiz • Yerel işlem • Gizlilik odaklı", color=muted, fontSize=11.sp)
-            }
-        } else {
-            Column(Modifier.fillMaxSize()) {
-                Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal=18.dp)) {
-                    Spacer(Modifier.height(22.dp))
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement=Arrangement.SpaceBetween, verticalAlignment=Alignment.CenterVertically) {
-                        Column {
-                            Text("IRIS PRIVACY", color=muted, fontSize=11.sp, letterSpacing=2.sp)
-                            Text(if(tab==Tab.MENU) "Kontrol merkezi" else "İris testi", fontSize=25.sp, fontWeight=FontWeight.Bold)
-                        }
-                        Surface(color=accent.copy(alpha=.13f), shape=RoundedCornerShape(50)) {
-                            Text("ID  "+irisId, color=accent, modifier=Modifier.padding(horizontal=12.dp, vertical=9.dp), fontSize=12.sp)
-                        }
-                    }
-                    Spacer(Modifier.height(20.dp))
-                    if(tab==Tab.MENU) {
-                        Surface(color=MaterialTheme.colorScheme.surface, shape=RoundedCornerShape(20.dp)) {
-                            Column(Modifier.fillMaxWidth().padding(18.dp)) {
-                                Text("Görünüm", fontSize=17.sp, fontWeight=FontWeight.SemiBold)
-                                Text("Tema seçimi", color=muted, fontSize=12.sp)
-                                Spacer(Modifier.height(12.dp))
-                                Row(horizontalArrangement=Arrangement.spacedBy(6.dp)) {
-                                    listOf("AMOLED","Material","Emerald").forEach { name ->
-                                        FilterChip(selected=themeName==name, onClick={onThemeChange(name)}, label={Text(name, fontSize=11.sp)})
-                                    }
-                                }
-                            }
-                        }
-                        Spacer(Modifier.height(10.dp))
-                        MenuCard("Iris ID", "Profil: "+irisId, "Kimlik kaydını sıfırla") {
-                            prefs.edit().remove("iris_id").apply()
-                            irisId=""
-                            input=""
-                        }
-                        Spacer(Modifier.height(10.dp))
-                        MenuCard("Gizlilik", "Veriler cihazında kalır", "Ham kamera kareleri kaydedilmez")
-                        Spacer(Modifier.height(10.dp))
-                        MenuCard("Analiz motoru", "MediaPipe • Yerel", "Şu an yalnızca iris noktası takibi etkin")
-                        Spacer(Modifier.height(10.dp))
-                        MenuCard("Hakkında", "Iris Privacy 0.2.0", "Kimlik eşleştirme geliştirme aşamasında")
-                    } else {
-                        Surface(color=MaterialTheme.colorScheme.surface, shape=RoundedCornerShape(20.dp)) {
-                            Column(Modifier.fillMaxWidth().padding(16.dp)) {
-                                Text("Teşhis", color=muted, fontSize=12.sp)
-                                Text("UNKNOWN", color=accent, fontSize=25.sp, fontWeight=FontWeight.Bold)
-                                Text("İris eşleştirme motoru henüz etkin değil. USER / STRANGER kararı üretilmez.", color=muted, fontSize=12.sp)
-                            }
-                        }
-                        Spacer(Modifier.height(12.dp))
-                        if(!permitted) {
-                            Button(onClick={launcher.launch(Manifest.permission.CAMERA)}, modifier=Modifier.fillMaxWidth()) { Text("Kamera iznini ver") }
-                        } else {
-                            Box(Modifier.fillMaxWidth().height(390.dp).clip(RoundedCornerShape(20.dp)).background(Color.Black)) {
-                                FrontCameraPreview(Modifier.fillMaxSize(), onIrisFrame={frame=it}, onCameraError={error=it.localizedMessage ?: "Kamera hatası"})
-                                Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().background(Color(0xCC080A0C)).padding(12.dp)) {
-                                    Text(error ?: frame?.let { IrisCaptureQualityEvaluator.evaluate(it).messageTr } ?: "Kamera hazırlanıyor…", color=Color.White, fontSize=12.sp)
-                                    Text("Algılanan iris: "+(frame?.eyes?.size ?: 0)+"/2", color=accent, fontSize=12.sp, fontWeight=FontWeight.SemiBold)
-                                }
-                            }
-                            Spacer(Modifier.height(8.dp))
-                            Text("Bu test görüntü kalitesini ve iris noktalarını izler; biyometrik kimlik doğrulaması yapmaz.", color=muted, fontSize=11.sp)
-                        }
-                    }
-                    Spacer(Modifier.height(20.dp))
-                }
-                Surface(color=MaterialTheme.colorScheme.surface, shape=RoundedCornerShape(topStart=24.dp, topEnd=24.dp), tonalElevation=3.dp) {
-                    Row(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal=24.dp, vertical=11.dp), horizontalArrangement=Arrangement.spacedBy(12.dp)) {
-                        listOf(Tab.MENU,Tab.TEST).forEach { item ->
-                            val selected=tab==item
-                            Surface(onClick={tab=item}, color=if(selected) accent.copy(alpha=.16f) else Color.Transparent, shape=RoundedCornerShape(50), modifier=Modifier.weight(1f)) {
-                                Text(if(item==Tab.MENU) "Menu" else "Test", modifier=Modifier.padding(vertical=13.dp), color=if(selected) accent else muted, textAlign=TextAlign.Center, fontWeight=FontWeight.SemiBold)
-                            }
-                        }
-                    }
-                }
-            }
+            )
         }
     }
 }
 
 @Composable
-private fun MenuCard(title: String, subtitle: String, detail: String, onClick: (() -> Unit)? = null) {
-    Surface(onClick={onClick?.invoke()}, enabled=onClick!=null, color=MaterialTheme.colorScheme.surface, shape=RoundedCornerShape(17.dp), modifier=Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(15.dp)) {
-            Text(title, fontWeight=FontWeight.SemiBold)
-            Text(subtitle, color=MaterialTheme.colorScheme.primary, fontSize=12.sp)
-            Text(detail, color=Color(0xFF9AA0AA), fontSize=11.sp)
+private fun CameraPermissionStep(onRequest: () -> Unit) {
+    Column(
+        modifier = Modifier.fillMaxSize().padding(24.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
+    ) {
+        Icon(
+            imageVector = Icons.Rounded.Visibility,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.size(64.dp)
+        )
+        Spacer(Modifier.height(24.dp))
+        Text("Iris Privacy", style = MaterialTheme.typography.headlineMedium)
+        Spacer(Modifier.height(8.dp))
+        Text(
+            "Başlamak için ön kameraya erişim izni gerekiyor.",
+            style = MaterialTheme.typography.bodyLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center
+        )
+        Spacer(Modifier.height(24.dp))
+        Button(onClick = onRequest, modifier = Modifier.fillMaxWidth()) {
+            Text("Kamera izni ver")
+        }
+        Spacer(Modifier.height(12.dp))
+        Text(
+            "Kamera yalnızca kayıt ve test ekranları açıkken çalışır. Görüntüler sunucuya gönderilmez.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center
+        )
+    }
+}
+
+@Composable
+private fun EnrollmentStep(
+    frame: IrisFrameResult?,
+    quality: IrisCaptureQuality?,
+    captureReady: Boolean,
+    error: String?,
+    onFrame: (IrisFrameResult) -> Unit,
+    onError: (Exception) -> Unit,
+    onSave: () -> Unit
+) {
+    Column(
+        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Spacer(Modifier.height(16.dp))
+        Text("Iris ID kaydı", style = MaterialTheme.typography.headlineMedium)
+        Spacer(Modifier.height(8.dp))
+        Text(
+            "Yüzünü kameraya hizala. Görüntü kontrolü hazır olduğunda yerel Iris ID profilini oluşturabilirsin.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center
+        )
+        Spacer(Modifier.height(20.dp))
+        Card(shape = RoundedCornerShape(28.dp), modifier = Modifier.fillMaxWidth()) {
+            Box(Modifier.fillMaxWidth().height(360.dp)) {
+                FrontCameraPreview(
+                    modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(28.dp)),
+                    onIrisFrame = onFrame,
+                    onCameraError = onError
+                )
+                Surface(
+                    modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth(),
+                    color = Color(0xCC101114)
+                ) {
+                    Column(Modifier.padding(14.dp)) {
+                        Text(
+                            error ?: quality?.messageTr ?: "Kamera hazırlanıyor…",
+                            color = Color.White,
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                        Text(
+                            "Algılanan iris noktası: ${frame?.eyes?.size ?: 0}/2",
+                            color = MaterialTheme.colorScheme.primary,
+                            style = MaterialTheme.typography.labelLarge
+                        )
+                    }
+                }
+            }
+        }
+        Spacer(Modifier.height(16.dp))
+        Button(
+            onClick = onSave,
+            enabled = captureReady,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Icon(Icons.Rounded.Fingerprint, contentDescription = null)
+            Spacer(Modifier.width(8.dp))
+            Text("Iris ID oluştur")
+        }
+        Spacer(Modifier.height(12.dp))
+        Text(
+            "Şeffaflık notu: Bu sürüm iris noktalarını takip edip yerel bir ID oluşturur; henüz iris dokusu biyometrik şablonu kaydetmez ve kişiyi tanıyamaz.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center
+        )
+    }
+}
+
+@Composable
+private fun MainApp(
+    irisId: String,
+    page: AppPage,
+    frame: IrisFrameResult?,
+    quality: IrisCaptureQuality?,
+    cameraGranted: Boolean,
+    cameraError: String?,
+    onPageChange: (AppPage) -> Unit,
+    onFrame: (IrisFrameResult) -> Unit,
+    onError: (Exception) -> Unit,
+    onRequestCamera: () -> Unit,
+    onReset: () -> Unit
+) {
+    Scaffold(
+        bottomBar = {
+            NavigationBar {
+                NavigationBarItem(
+                    selected = page == AppPage.MENU,
+                    onClick = { onPageChange(AppPage.MENU) },
+                    icon = { Icon(Icons.Rounded.Home, contentDescription = null) },
+                    label = { Text("Menü") }
+                )
+                NavigationBarItem(
+                    selected = page == AppPage.TEST,
+                    onClick = { onPageChange(AppPage.TEST) },
+                    icon = { Icon(Icons.Rounded.Visibility, contentDescription = null) },
+                    label = { Text("Test") }
+                )
+            }
+        }
+    ) { padding ->
+        Column(
+            modifier = Modifier.fillMaxSize().padding(padding)
+                .verticalScroll(rememberScrollState()).padding(20.dp)
+        ) {
+            Text("IRIS PRIVACY", style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.primary)
+            Text(
+                if (page == AppPage.MENU) "Kontrol merkezi" else "Canlı test",
+                style = MaterialTheme.typography.headlineMedium
+            )
+            Spacer(Modifier.height(8.dp))
+            AssistChip(
+                onClick = {},
+                label = { Text(irisId.ifBlank { "Iris ID bulunamadı" }) },
+                leadingIcon = { Icon(Icons.Rounded.Fingerprint, contentDescription = null) }
+            )
+            Spacer(Modifier.height(16.dp))
+
+            if (page == AppPage.MENU) {
+                InfoCard(
+                    title = "Iris ID profili",
+                    body = "Bu cihazda oluşturulan yerel profil: $irisId"
+                )
+                InfoCard(
+                    title = "Gizlilik",
+                    body = "Kamera kareleri diske kaydedilmez ve sunucuya gönderilmez."
+                )
+                InfoCard(
+                    title = "Tanıma motoru",
+                    body = "Şu an MediaPipe iris landmark takibi etkin. Iris dokusu eşleştirmesi henüz uygulanmadı."
+                )
+                OutlinedButton(onClick = onReset, modifier = Modifier.fillMaxWidth()) {
+                    Text("Iris ID kaydını sıfırla")
+                }
+            } else {
+                Card(shape = RoundedCornerShape(24.dp), modifier = Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(18.dp)) {
+                        Text("Teşhis sonucu", style = MaterialTheme.typography.titleMedium)
+                        Text(
+                            "UNKNOWN",
+                            style = MaterialTheme.typography.headlineMedium,
+                            color = MaterialTheme.colorScheme.primary,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            "Güvenilir iris eşleştirmesi etkin olmadığı için USER veya STRANGER kararı verilmiyor.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+                Spacer(Modifier.height(16.dp))
+                if (!cameraGranted) {
+                    Button(onClick = onRequestCamera, modifier = Modifier.fillMaxWidth()) {
+                        Text("Kamera iznini yeniden ver")
+                    }
+                } else {
+                    Card(shape = RoundedCornerShape(24.dp), modifier = Modifier.fillMaxWidth()) {
+                        Box(Modifier.fillMaxWidth().height(340.dp)) {
+                            FrontCameraPreview(
+                                modifier = Modifier.fillMaxSize(),
+                                onIrisFrame = onFrame,
+                                onCameraError = onError
+                            )
+                            Surface(
+                                modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth(),
+                                color = Color(0xCC101114)
+                            ) {
+                                Column(Modifier.padding(12.dp)) {
+                                    Text(
+                                        cameraError ?: quality?.messageTr ?: "Kamera hazırlanıyor…",
+                                        color = Color.White,
+                                        style = MaterialTheme.typography.bodySmall
+                                    )
+                                    Text(
+                                        "İris noktası: ${frame?.eyes?.size ?: 0}/2",
+                                        color = MaterialTheme.colorScheme.primary,
+                                        style = MaterialTheme.typography.labelLarge
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+                Spacer(Modifier.height(12.dp))
+                Text(
+                    "Bu ekran şu anda görüntü kalitesi ve landmark takibi yapar; kimlik doğrulaması yapmaz.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            Spacer(Modifier.height(24.dp))
+        }
+    }
+}
+
+@Composable
+private fun InfoCard(title: String, body: String) {
+    Card(
+        modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
+        shape = RoundedCornerShape(24.dp)
+    ) {
+        Column(Modifier.padding(18.dp)) {
+            Text(title, style = MaterialTheme.typography.titleMedium)
+            Spacer(Modifier.height(6.dp))
+            Text(body, style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
