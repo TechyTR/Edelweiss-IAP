@@ -32,6 +32,8 @@ import androidx.core.content.ContextCompat
 import com.nevruz.edelweiss.iap.R
 import com.nevruz.edelweiss.iap.core.camera.FrontCameraPreview
 import com.nevruz.edelweiss.iap.core.vision.IrisFrameResult
+import com.nevruz.edelweiss.iap.core.vision.IrisCaptureQualityEvaluator
+import com.nevruz.edelweiss.iap.core.vision.IrisCaptureQuality
 
 @Composable
 fun IapPrototypeScreen() {
@@ -159,9 +161,9 @@ fun IapPrototypeScreen() {
                             when {
                                 cameraError != null -> cameraError!!
                                 frame == null -> "Kamera hazırlanıyor…"
-                                frame!!.faceCount == 0 -> "Gözlerini kameraya doğru hizala."
-                                frame!!.eyes.size < 2 -> "Göz bölgesi bulundu; iris ayrıntısı doğrulanıyor."
-                                else -> "İki iris bölgesi takip ediliyor. Kimlik eşleştirme henüz etkin değil."
+                                IrisCaptureQualityEvaluator.evaluate(frame!!) != IrisCaptureQuality.READY ->
+                                    IrisCaptureQualityEvaluator.evaluate(frame!!).messageTr
+                                else -> "İris noktaları takip ediliyor. Kimlik eşleştirme henüz etkin değil."
                             },
                             color = Color(0xFFD4E4DA), fontSize = 13.sp
                         )
