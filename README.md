@@ -11,7 +11,7 @@ Android application ID: `com.nevruz.edelweiss.iap`
 
 ## Localized application name
 
-- Turkish device language (`values-tr`): **Göz Gizliliği**
+- Turkish device language (`values-tr`): **Göz Algılayıcısı**
 - All other languages (default `values`): **Iris Privacy**
 
 ## Prototype 0.2
@@ -48,8 +48,6 @@ Android 8+ uses adaptive icons and the platform launcher mask. Android 13+ recei
 ## Build
 
 Open the repository in Android Studio with JDK 17 and Android SDK 35 installed. CMake 3.22.1 is used for the existing native library.
-
-
 
 ## License
 
