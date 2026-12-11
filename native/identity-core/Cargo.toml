@@ -1,10 +1,11 @@
 [package]
 name = "iap-identity-core"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
 license = "Apache-2.0"
-description = "Offline face-embedding comparison core for Iris Privacy"
+description = "Offline iris/face-embedding comparison and adaptive power controller for Iris Privacy"
 
 [lib]
 name = "iap_identity_core"
 path = "src/lib.rs"
+crate-type = ["rlib", "staticlib", "cdylib"]
