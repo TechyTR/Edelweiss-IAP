@@ -1,9 +1,7 @@
 package com.nevruz.edelweiss.iap.core.vision
 
-/**
- * JNI boundary for the native C++ vision helpers.
- * Native quality scoring is only a frame-quality heuristic, not identity recognition.
- */
+import java.nio.ByteBuffer
+
 object NativeBridge {
     init {
         System.loadLibrary("iap_vision")
@@ -11,6 +9,27 @@ object NativeBridge {
 
     external fun engineVersion(): String
 
-    /** Returns a rough 0..1 exposure/contrast score for a Y-plane byte array. */
-    external fun frameLumaQuality(luma: ByteArray): Float
+    external fun frameLumaQualityDirect(
+        yBuffer: ByteBuffer,
+        width: Int,
+        height: Int,
+        rowStride: Int,
+        pixelStride: Int,
+        step: Int
+    ): Float
+
+    external fun yuv420ToRgbaDirect(
+        yBuf: ByteBuffer,
+        yRowStride: Int,
+        yPixelStride: Int,
+        uBuf: ByteBuffer,
+        uRowStride: Int,
+        uPixelStride: Int,
+        vBuf: ByteBuffer,
+        vRowStride: Int,
+        vPixelStride: Int,
+        outRgbaBuf: ByteBuffer,
+        width: Int,
+        height: Int
+    ): Boolean
 }
