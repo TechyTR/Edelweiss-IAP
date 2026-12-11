@@ -48,3 +48,12 @@ Android 8+ uses adaptive icons and the platform launcher mask. Android 13+ recei
 ## Build
 
 Open the repository in Android Studio with JDK 17 and Android SDK 35 installed. CMake 3.22.1 is used for the existing native library.
+
+
+## License
+
+The original project source code is licensed under the **Apache License 2.0**.
+See [LICENSE](LICENSE) for the full license text.
+
+Third-party libraries, models, and other external assets remain subject to
+their own licenses and notices. See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
