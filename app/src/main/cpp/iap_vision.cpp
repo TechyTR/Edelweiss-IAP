@@ -4,11 +4,20 @@
 #include <cstdint>
 
 namespace {
-constexpr char kEngineVersion[] = "IAP Vision Core 0.3.0-fast";
+constexpr char kEngineVersion[] = "IAP Vision Core 0.4.0-adaptive";
 
 inline uint8_t clamp_u8(int v) {
     return static_cast<uint8_t>(std::clamp(v, 0, 255));
 }
+
+struct NativeAdaptiveState {
+    int powerState = 0;  // 0:IDLE, 1:WATCH, 2:VERIFY, 3:LEARN, 4:COOLDOWN
+    int64_t lastFaceSeenMs = -1;
+    int64_t verifyStartedMs = -1;
+    int64_t cooldownUntilMs = -1;
+};
+
+NativeAdaptiveState g_state;
 }  // namespace
 
 extern "C"
@@ -19,7 +28,6 @@ Java_com_nevruz_edelweiss_iap_core_1vision_NativeBridge_engineVersion(
     return env->NewStringUTF(kEngineVersion);
 }
 
-// Fast luma exposure + contrast score from a direct Y-plane buffer (zero-copy).
 extern "C"
 JNIEXPORT jfloat JNICALL
 Java_com_nevruz_edelweiss_iap_core_1vision_NativeBridge_frameLumaQualityDirect(
@@ -61,7 +69,6 @@ Java_com_nevruz_edelweiss_iap_core_1vision_NativeBridge_frameLumaQualityDirect(
     return static_cast<jfloat>(exposure * detail);
 }
 
-// Fast YUV_420_888 to RGBA_8888 conversion into a pre-allocated direct output buffer.
 extern "C"
 JNIEXPORT jboolean JNICALL
 Java_com_nevruz_edelweiss_iap_core_1vision_NativeBridge_yuv420ToRgbaDirect(
@@ -110,4 +117,44 @@ Java_com_nevruz_edelweiss_iap_core_1vision_NativeBridge_yuv420ToRgbaDirect(
         }
     }
     return JNI_TRUE;
+}
+
+// Updates the adaptive power state machine and returns the recommended next poll interval (ms).
+extern "C"
+JNIEXPORT jlong JNICALL
+Java_com_nevruz_edelweiss_iap_core_1vision_NativeBridge_stepAdaptivePollMs(
+    JNIEnv* /* env */, jobject /* thiz */,
+    jlong elapsedMs, jint faceCount, jint irisPoints, jfloat qualityScore
+) {
+    if (g_state.cooldownUntilMs >= 0 && elapsedMs < g_state.cooldownUntilMs) {
+        g_state.powerState = 4;  // COOLDOWN
+        return 450;
+    }
+    g_state.cooldownUntilMs = -1;
+
+    if (faceCount > 0) {
+        g_state.lastFaceSeenMs = elapsedMs;
+    } else if (g_state.lastFaceSeenMs < 0 || (elapsedMs - g_state.lastFaceSeenMs) >= 4000) {
+        g_state.powerState = 0;  // IDLE
+        g_state.verifyStartedMs = -1;
+        return 500;
+    }
+
+    if (irisPoints < 1 || qualityScore < 0.45f) {
+        g_state.powerState = 1;  // WATCH
+        return 180;
+    }
+
+    if (g_state.verifyStartedMs < 0) {
+        g_state.verifyStartedMs = elapsedMs;
+    }
+    if ((elapsedMs - g_state.verifyStartedMs) >= 1500) {
+        g_state.verifyStartedMs = -1;
+        g_state.cooldownUntilMs = elapsedMs + 3000;
+        g_state.powerState = 4;  // COOLDOWN
+        return 350;
+    }
+
+    g_state.powerState = 2;  // VERIFY
+    return 90;
 }
