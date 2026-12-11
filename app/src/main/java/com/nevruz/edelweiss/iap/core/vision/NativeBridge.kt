@@ -32,4 +32,11 @@ object NativeBridge {
         width: Int,
         height: Int
     ): Boolean
+
+    external fun stepAdaptivePollMs(
+        elapsedMs: Long,
+        faceCount: Int,
+        irisPoints: Int,
+        qualityScore: Float
+    ): Long
 }
