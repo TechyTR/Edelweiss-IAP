@@ -14,7 +14,12 @@ import com.google.mediapipe.tasks.vision.facelandmarker.FaceLandmarker
 import java.nio.ByteBuffer
 import kotlin.math.hypot
 
-data class IrisEyePoint(val x: Float, val y: Float, val diameterPx: Float)
+data class IrisEyePoint(
+    val x: Float,
+    val y: Float,
+    val diameterPx: Float,
+    val rgbFeature: FloatArray? = null
+)
 
 data class IrisFrameResult(
     val eyes: List<IrisEyePoint>,
@@ -22,7 +27,8 @@ data class IrisFrameResult(
     val frameWidth: Int,
     val frameHeight: Int,
     val averageLuma: Int,
-    val lumaQualityScore: Float
+    val lumaQualityScore: Float,
+    val singleEyeMode: Boolean = false
 )
 
 class IrisLandmarkAnalyzer(
@@ -34,7 +40,7 @@ class IrisLandmarkAnalyzer(
     private val landmarker: FaceLandmarker
     private var lastFrameAt = 0L
     @Volatile private var closed = false
-    @Volatile var minPollIntervalMs: Long = 140L
+    @Volatile var minPollIntervalMs: Long = 90L
 
     private var rgbaDirectBuffer: ByteBuffer? = null
     private var rawBitmap: Bitmap? = null
@@ -44,9 +50,9 @@ class IrisLandmarkAnalyzer(
             .setBaseOptions(BaseOptions.builder().setModelAssetPath("face_landmarker.task").build())
             .setRunningMode(RunningMode.VIDEO)
             .setNumFaces(1)
-            .setMinFaceDetectionConfidence(0.65f)
-            .setMinFacePresenceConfidence(0.65f)
-            .setMinTrackingConfidence(0.65f)
+            .setMinFaceDetectionConfidence(0.55f)
+            .setMinFacePresenceConfidence(0.55f)
+            .setMinTrackingConfidence(0.55f)
             .build()
         landmarker = FaceLandmarker.createFromOptions(context.applicationContext, options)
     }
@@ -75,7 +81,7 @@ class IrisLandmarkAnalyzer(
                 step = step
             )
             val luma = averageLuma(imageProxy)
-            val bitmap = imageProxyToBitmapDirect(imageProxy)
+            val (bitmap, rgbaBuf) = imageProxyToBitmapAndRgba(imageProxy)
             try {
                 val mpImage = BitmapImageBuilder(bitmap).build()
                 try {
@@ -83,8 +89,8 @@ class IrisLandmarkAnalyzer(
                     val face = result.faceLandmarks().firstOrNull()
                     val eyes = if (face != null && face.size >= 478) {
                         listOfNotNull(
-                            irisPoint(face, 468, 469, 471, bitmap.width, bitmap.height),
-                            irisPoint(face, 473, 474, 476, bitmap.width, bitmap.height)
+                            irisPoint(face, 468, 469, 471, bitmap.width, bitmap.height, rgbaBuf),
+                            irisPoint(face, 473, 474, 476, bitmap.width, bitmap.height, rgbaBuf)
                         )
                     } else {
                         emptyList()
@@ -104,7 +110,8 @@ class IrisLandmarkAnalyzer(
                                 frameWidth = bitmap.width,
                                 frameHeight = bitmap.height,
                                 averageLuma = luma,
-                                lumaQualityScore = lumaQuality
+                                lumaQualityScore = lumaQuality,
+                                singleEyeMode = eyes.size == 1
                             )
                         )
                     }
@@ -129,7 +136,8 @@ class IrisLandmarkAnalyzer(
         edgeAIndex: Int,
         edgeBIndex: Int,
         width: Int,
-        height: Int
+        height: Int,
+        rgbaBuf: ByteBuffer
     ): IrisEyePoint? {
         val center = landmarks[centerIndex]
         val edgeA = landmarks[edgeAIndex]
@@ -139,9 +147,19 @@ class IrisLandmarkAnalyzer(
             (edgeA.y() - edgeB.y()) * height
         )
         if (!center.x().isFinite() || !center.y().isFinite() ||
-            !diameter.isFinite() || diameter <= 0f
+            !diameter.isFinite() || diameter < 6f
         ) return null
-        return IrisEyePoint(center.x(), center.y(), diameter)
+
+        rgbaBuf.rewind()
+        val feature = NativeBridge.extractRgbIrisFeature(
+            rgbaBuf = rgbaBuf,
+            width = width,
+            height = height,
+            normCenterX = center.x(),
+            normCenterY = center.y(),
+            radiusPx = diameter * 0.5f
+        )
+        return IrisEyePoint(center.x(), center.y(), diameter, feature)
     }
 
     private fun averageLuma(proxy: ImageProxy): Int {
@@ -160,7 +178,7 @@ class IrisLandmarkAnalyzer(
         return if (samples == 0) 0 else (total / samples).toInt()
     }
 
-    private fun imageProxyToBitmapDirect(proxy: ImageProxy): Bitmap {
+    private fun imageProxyToBitmapAndRgba(proxy: ImageProxy): Pair<Bitmap, ByteBuffer> {
         val width = proxy.width
         val height = proxy.height
         val neededBytes = width * height * 4
@@ -197,9 +215,9 @@ class IrisLandmarkAnalyzer(
         baseBitmap.copyPixelsFromBuffer(rgbaBuf)
 
         val rotation = proxy.imageInfo.rotationDegrees
-        if (rotation == 0) return baseBitmap
+        if (rotation == 0) return baseBitmap to rgbaBuf
         val matrix = Matrix().apply { postRotate(rotation.toFloat()) }
-        return Bitmap.createBitmap(baseBitmap, 0, 0, width, height, matrix, true)
+        return Bitmap.createBitmap(baseBitmap, 0, 0, width, height, matrix, true) to rgbaBuf
     }
 
     fun close() {
