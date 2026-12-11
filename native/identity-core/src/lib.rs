@@ -1,6 +1,7 @@
 //! Deterministic identity matching and adaptive power-state machine for Iris Privacy.
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub mod ffi;
 pub enum PowerState {
     Idle,
     Watch,
