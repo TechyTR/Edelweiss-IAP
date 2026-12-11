@@ -35,9 +35,8 @@ fun FrontCameraPreview(
             scaleType = PreviewView.ScaleType.FILL_CENTER
         }
     }
-    val analysisExecutor = remember { Executors.newSingleThreadExecutor() }
-
-    DisposableEffect(previewView, lifecycleOwner, analysisExecutor) {
+    DisposableEffect(previewView, lifecycleOwner) {
+        val analysisExecutor = Executors.newSingleThreadExecutor()
         val future = ProcessCameraProvider.getInstance(context)
         var disposed = false
         var provider: ProcessCameraProvider? = null
