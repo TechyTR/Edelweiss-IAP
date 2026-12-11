@@ -17,14 +17,6 @@ import kotlin.math.hypot
 data class IrisEyePoint(val x: Float, val y: Float, val diameterPx: Float)
 
 data class IrisFrameResult(
-    val faceCount = if (face == null) 0 else 1
-    minPollIntervalMs = NativeBridge.stepAdaptivePollMs(
-    elapsedMs = timestamp,
-    faceCount = faceCount,
-    irisPoints = eyes.size,
-    qualityScore = lumaQuality
-)
-
     val eyes: List<IrisEyePoint>,
     val faceCount: Int,
     val frameWidth: Int,
@@ -97,11 +89,18 @@ class IrisLandmarkAnalyzer(
                     } else {
                         emptyList()
                     }
+                    val faceCount = if (face == null) 0 else 1
+                    minPollIntervalMs = NativeBridge.stepAdaptivePollMs(
+                        elapsedMs = timestamp,
+                        faceCount = faceCount,
+                        irisPoints = eyes.size,
+                        qualityScore = lumaQuality
+                    )
                     if (!closed) {
                         onResult(
                             IrisFrameResult(
                                 eyes = eyes,
-                                faceCount = if (face == null) 0 else 1,
+                                faceCount = faceCount,
                                 frameWidth = bitmap.width,
                                 frameHeight = bitmap.height,
                                 averageLuma = luma,
