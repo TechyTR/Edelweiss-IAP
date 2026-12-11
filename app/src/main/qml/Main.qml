@@ -7,7 +7,7 @@ ApplicationWindow {
     width: 412
     height: 915
     visible: true
-    title: "Iris Privacy"
+    title: "Iris Privacy — RGB Prototip"
 
     readonly property color bgComfort: "#141619"
     readonly property color surfaceComfort: "#1C2026"
@@ -17,21 +17,30 @@ ApplicationWindow {
     readonly property color textSecondary: "#A4ADBA"
     readonly property color accentSage: "#8FB3A9"
     readonly property color accentSlate: "#9BB4D8"
-    readonly property color warnAmber: "#D9A76A"
     readonly property color alertSoftRed: "#D47A7A"
 
+    readonly property bool cameraGranted: iapController ? iapController.cameraGranted : false
     readonly property bool enrolled: iapController ? iapController.enrolled : false
-    readonly property string irisId: iapController ? iapController.irisId : ""
+    readonly property string envMode: iapController ? iapController.environmentMode : "HOME"
     readonly property string powerState: iapController ? iapController.powerState : "IDLE"
-    readonly property string identityDecision: iapController ? iapController.identityDecision : "UNKNOWN"
-    readonly property int irisPointsCount: iapController ? iapController.irisPointsCount : 0
-    readonly property real qualityScore: iapController ? iapController.qualityScore : 0.0
-    readonly property string statusHint: iapController ? iapController.statusHint : "Kamera hazırlanıyor..."
-    readonly property bool alertActive: iapController ? iapController.alertActive : false
-
-    property int currentTab: 0
+    readonly property string overallDecision: iapController ? iapController.overallDecision : "UNKNOWN"
+    readonly property string leftDecision: iapController ? iapController.leftDecision : "UNKNOWN"
+    readonly property string rightDecision: iapController ? iapController.rightDecision : "UNKNOWN"
+    readonly property bool hasLeftEye: iapController ? iapController.hasLeftEye : false
+    readonly property bool hasRightEye: iapController ? iapController.hasRightEye : false
+    readonly property rect leftEyeBox: iapController ? iapController.leftEyeBox : Qt.rect(0.24, 0.42, 0.16, 0.08)
+    readonly property rect rightEyeBox: iapController ? iapController.rightEyeBox : Qt.rect(0.60, 0.42, 0.16, 0.08)
+    readonly property bool strangerAlert: iapController ? iapController.strangerAlert : false
+    readonly property int memorySamples: iapController ? iapController.memorySamples : 0
+    readonly property string statusHint: iapController ? iapController.statusHint : "Hazır"
 
     color: bgComfort
+
+    function badgeColor(dec) {
+        if (dec === "USER") return accentSage
+        if (dec === "STRANGER") return alertSoftRed
+        return textSecondary
+    }
 
     header: ToolBar {
         background: Rectangle {
@@ -39,148 +48,52 @@ ApplicationWindow {
             border.color: borderSubtle
             border.width: 1
         }
-
         RowLayout {
             anchors.fill: parent
-            anchors.leftMargin: 18
-            anchors.rightMargin: 18
+            anchors.leftMargin: 16
+            anchors.rightMargin: 16
 
             Label {
-                text: "◎  IRIS PRIVACY"
+                text: "◎ RGB PROTOTİP"
                 color: accentSage
-                font.pixelSize: 16
+                font.pixelSize: 15
                 font.bold: true
-                font.letterSpacing: 1.2
             }
 
             Item { Layout.fillWidth: true }
 
-            Rectangle {
-                radius: 12
-                color: surfaceElevated
-                border.color: borderSubtle
-                border.width: 1
-                implicitWidth: stateLabel.implicitWidth + 20
-                implicitHeight: 28
-
-                Label {
-                    id: stateLabel
-                    anchors.centerIn: parent
-                    text: root.powerState
-                    color: root.powerState === "VERIFY" ? root.accentSlate : root.textSecondary
-                    font.pixelSize: 12
-                    font.bold: true
-                }
-            }
-        }
-    }
-
-    StackLayout {
-        id: mainStack
-        anchors.fill: parent
-        anchors.margins: 18
-        currentIndex: !root.enrolled ? 0 : (root.currentTab === 0 ? 1 : 2)
-
-        ScrollView {
-            contentWidth: availableWidth
-
-            ColumnLayout {
-                width: parent.width
-                spacing: 16
-
-                Label {
-                    text: "Yerel Iris ID Kaydı"
-                    color: textPrimary
-                    font.pixelSize: 24
-                    font.bold: true
-                }
-
-                Label {
-                    text: "Gözlerini yormayan yumuşak rehber çerçeveye hizala. Tüm işleme cihaz içinde kalır."
-                    color: textSecondary
-                    font.pixelSize: 15
-                    wrapMode: Text.WordWrap
-                    Layout.fillWidth: true
-                }
-
-                Rectangle {
-                    Layout.fillWidth: true
-                    Layout.preferredHeight: 330
-                    radius: 22
-                    color: surfaceComfort
-                    border.color: borderSubtle
-                    border.width: 1
-
-                    Label {
-                        anchors.centerIn: parent
-                        text: "Ön Kamera Akışı (Y -> C++ / Rust)"
-                        color: textSecondary
-                        font.pixelSize: 15
-                    }
-
-                    Rectangle {
-                        width: 220
-                        height: 86
-                        radius: 43
-                        color: "transparent"
-                        border.color: root.qualityScore >= 0.45 ? accentSage : warnAmber
-                        border.width: 2
-                        anchors.centerIn: parent
-                    }
-
-                    Rectangle {
-                        anchors.left: parent.left
-                        anchors.right: parent.right
-                        anchors.bottom: parent.bottom
-                        anchors.margins: 12
-                        radius: 14
-                        color: "#D9141619"
-                        height: 64
-
-                        RowLayout {
-                            anchors.fill: parent
-                            anchors.leftMargin: 14
-                            anchors.rightMargin: 14
-
-                            ColumnLayout {
-                                spacing: 2
-                                Label {
-                                    text: root.statusHint
-                                    color: textPrimary
-                                    font.pixelSize: 13
-                                }
-                                Label {
-                                    text: "İris noktası: " + root.irisPointsCount + "/2  •  Kalite: " + Math.round(root.qualityScore * 100) + "%"
-                                    color: accentSage
-                                    font.pixelSize: 12
-                                    font.bold: true
-                                }
-                            }
-                        }
-                    }
-                }
-
+            // Home / Public switch
+            RowLayout {
+                spacing: 6
                 Button {
-                    text: "Iris ID Oluştur"
-                    enabled: root.qualityScore >= 0.45 && root.irisPointsCount >= 1
-                    Layout.fillWidth: true
-                    Layout.preferredHeight: 50
-                    onClicked: {
-                        if (iapController) {
-                            iapController.createProfile()
-                            root.currentTab = 0
-                        }
-                    }
-
+                    text: "Ev"
+                    implicitHeight: 30
+                    onClicked: if (iapController) iapController.environmentMode = "HOME"
                     background: Rectangle {
-                        radius: 14
-                        color: parent.enabled ? accentSage : surfaceElevated
-                        border.color: borderSubtle
+                        radius: 8
+                        color: root.envMode === "HOME" ? accentSage : surfaceElevated
                     }
                     contentItem: Label {
                         text: parent.text
-                        color: parent.enabled ? "#111417" : textSecondary
-                        font.pixelSize: 16
+                        color: root.envMode === "HOME" ? "#111417" : textPrimary
+                        font.pixelSize: 13
+                        font.bold: true
+                        horizontalAlignment: Text.AlignHCenter
+                        verticalAlignment: Text.AlignVCenter
+                    }
+                }
+                Button {
+                    text: "Toplum"
+                    implicitHeight: 30
+                    onClicked: if (iapController) iapController.environmentMode = "PUBLIC"
+                    background: Rectangle {
+                        radius: 8
+                        color: root.envMode === "PUBLIC" ? accentSlate : surfaceElevated
+                    }
+                    contentItem: Label {
+                        text: parent.text
+                        color: root.envMode === "PUBLIC" ? "#111417" : textPrimary
+                        font.pixelSize: 13
                         font.bold: true
                         horizontalAlignment: Text.AlignHCenter
                         verticalAlignment: Text.AlignVCenter
@@ -188,238 +101,177 @@ ApplicationWindow {
                 }
             }
         }
-
-        ScrollView {
-            contentWidth: availableWidth
-
-            ColumnLayout {
-                width: parent.width
-                spacing: 14
-
-                Label {
-                    text: "Kontrol Merkezi"
-                    color: textPrimary
-                    font.pixelSize: 24
-                    font.bold: true
-                }
-
-                Rectangle {
-                    Layout.fillWidth: true
-                    radius: 18
-                    color: surfaceComfort
-                    border.color: borderSubtle
-                    border.width: 1
-                    implicitHeight: profileCol.implicitHeight + 32
-
-                    ColumnLayout {
-                        id: profileCol
-                        anchors.left: parent.left
-                        anchors.right: parent.right
-                        anchors.top: parent.top
-                        anchors.margins: 16
-                        spacing: 6
-
-                        Label {
-                            text: "AKTİF PROFİL"
-                            color: accentSage
-                            font.pixelSize: 12
-                            font.bold: true
-                        }
-                        Label {
-                            text: root.irisId.length > 0 ? root.irisId : "Profil oluşturulmadı"
-                            color: textPrimary
-                            font.pixelSize: 20
-                            font.bold: true
-                        }
-                        Label {
-                            text: "Anahtarlar Android Keystore içinde tutulur; ham görüntü diske yazılmaz."
-                            color: textSecondary
-                            font.pixelSize: 14
-                            wrapMode: Text.WordWrap
-                            Layout.fillWidth: true
-                        }
-                    }
-                }
-
-                Rectangle {
-                    Layout.fillWidth: true
-                    radius: 18
-                    color: surfaceComfort
-                    border.color: borderSubtle
-                    border.width: 1
-                    implicitHeight: powerCol.implicitHeight + 32
-
-                    ColumnLayout {
-                        id: powerCol
-                        anchors.left: parent.left
-                        anchors.right: parent.right
-                        anchors.top: parent.top
-                        anchors.margins: 16
-                        spacing: 6
-
-                        Label {
-                            text: "GÜÇ VE TEPKİ MODU"
-                            color: accentSlate
-                            font.pixelSize: 12
-                            font.bold: true
-                        }
-                        Label {
-                            text: "Durum: " + root.powerState + "  •  Son Karar: " + root.identityDecision
-                            color: textPrimary
-                            font.pixelSize: 16
-                            font.bold: true
-                        }
-                        Label {
-                            text: "Hareketsizlikte düşük örnekleme (IDLE/WATCH), doğrulamada hızlı pencere (VERIFY) ve ardından bekleme (COOLDOWN) uygulanır."
-                            color: textSecondary
-                            font.pixelSize: 14
-                            wrapMode: Text.WordWrap
-                            Layout.fillWidth: true
-                        }
-                    }
-                }
-
-                Button {
-                    text: "Kaydı Sıfırla"
-                    Layout.fillWidth: true
-                    Layout.preferredHeight: 48
-                    onClicked: {
-                        if (iapController) {
-                            iapController.resetProfile()
-                            root.currentTab = 0
-                        }
-                    }
-
-                    background: Rectangle {
-                        radius: 14
-                        color: surfaceElevated
-                        border.color: borderSubtle
-                        border.width: 1
-                    }
-                    contentItem: Label {
-                        text: parent.text
-                        color: textPrimary
-                        font.pixelSize: 15
-                        horizontalAlignment: Text.AlignHCenter
-                        verticalAlignment: Text.AlignVCenter
-                    }
-                }
-            }
-        }
-
-        ColumnLayout {
-            spacing: 14
-
-            Rectangle {
-                Layout.fillWidth: true
-                Layout.fillHeight: true
-                radius: 22
-                color: surfaceComfort
-                border.color: (root.alertActive || root.identityDecision === "STRANGER") ? alertSoftRed : borderSubtle
-                border.width: (root.alertActive || root.identityDecision === "STRANGER") ? 2 : 1
-
-                Label {
-                    anchors.centerIn: parent
-                    text: "Canlı İzleme Alanı"
-                    color: textSecondary
-                    font.pixelSize: 16
-                }
-
-                Rectangle {
-                    anchors.left: parent.left
-                    anchors.right: parent.right
-                    anchors.bottom: parent.bottom
-                    anchors.margins: 14
-                    radius: 16
-                    color: "#E6141619"
-                    border.color: borderSubtle
-                    border.width: 1
-                    implicitHeight: decisionCol.implicitHeight + 28
-
-                    ColumnLayout {
-                        id: decisionCol
-                        anchors.left: parent.left
-                        anchors.right: parent.right
-                        anchors.top: parent.top
-                        anchors.margins: 14
-                        spacing: 6
-
-                        RowLayout {
-                            Layout.fillWidth: true
-
-                            ColumnLayout {
-                                spacing: 2
-                                Label {
-                                    text: "KİMLİK KARARI"
-                                    color: accentSlate
-                                    font.pixelSize: 12
-                                    font.bold: true
-                                }
-                                Label {
-                                    text: root.identityDecision
-                                    color: root.identityDecision === "USER" ? accentSage
-                                         : root.identityDecision === "STRANGER" ? alertSoftRed
-                                         : textPrimary
-                                    font.pixelSize: 24
-                                    font.bold: true
-                                }
-                            }
-
-                            Item { Layout.fillWidth: true }
-
-                            Label {
-                                text: root.irisPointsCount + "/2 göz"
-                                color: textSecondary
-                                font.pixelSize: 14
-                            }
-                        }
-
-                        Label {
-                            text: root.statusHint
-                            color: textSecondary
-                            font.pixelSize: 14
-                            wrapMode: Text.WordWrap
-                            Layout.fillWidth: true
-                        }
-                    }
-                }
-            }
-        }
     }
 
-    footer: TabBar {
-        id: bottomTabs
-        visible: root.enrolled
-        currentIndex: root.currentTab
-        onCurrentIndexChanged: root.currentTab = currentIndex
+    ColumnLayout {
+        anchors.fill: parent
+        anchors.margins: 16
+        spacing: 12
 
-        background: Rectangle {
+        // Camera viewfinder + per-eye bounding boxes & labels
+        Rectangle {
+            id: previewArea
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            radius: 20
             color: surfaceComfort
-            border.color: borderSubtle
-            border.width: 1
-        }
+            border.color: root.strangerAlert ? alertSoftRed : borderSubtle
+            border.width: root.strangerAlert ? 2 : 1
 
-        TabButton {
-            text: "⌂  Menü"
-            contentItem: Label {
-                text: parent.text
-                color: parent.checked ? accentSage : textSecondary
+            Label {
+                anchors.centerIn: parent
+                visible: !root.cameraGranted
+                text: "Ön kamera izni bekleniyor..."
+                color: textSecondary
                 font.pixelSize: 15
-                font.bold: parent.checked
-                horizontalAlignment: Text.AlignHCenter
-                verticalAlignment: Text.AlignVCenter
+            }
+
+            Label {
+                anchors.centerIn: parent
+                visible: root.cameraGranted
+                text: "RGB Ön Kamera Akışı (" + root.powerState + " • Bellek: " + root.memorySamples + ")"
+                color: textSecondary
+                font.pixelSize: 14
+            }
+
+            // Left Eye Box + Label
+            Rectangle {
+                visible: root.cameraGranted && root.hasLeftEye
+                x: root.leftEyeBox.x * previewArea.width
+                y: root.leftEyeBox.y * previewArea.height
+                width: Math.max(44, root.leftEyeBox.width * previewArea.width)
+                height: Math.max(32, root.leftEyeBox.height * previewArea.height)
+                color: "transparent"
+                border.color: badgeColor(root.leftDecision)
+                border.width: 2
+                radius: 4
+
+                Rectangle {
+                    anchors.bottom: parent.top
+                    anchors.left: parent.left
+                    anchors.bottomMargin: 2
+                    radius: 4
+                    color: "#E0141619"
+                    implicitWidth: leftTag.implicitWidth + 10
+                    implicitHeight: 20
+
+                    Label {
+                        id: leftTag
+                        anchors.centerIn: parent
+                        text: root.leftDecision.toLowerCase()
+                        color: badgeColor(root.leftDecision)
+                        font.pixelSize: 11
+                        font.bold: true
+                    }
+                }
+            }
+
+            // Right Eye Box + Label
+            Rectangle {
+                visible: root.cameraGranted && root.hasRightEye
+                x: root.rightEyeBox.x * previewArea.width
+                y: root.rightEyeBox.y * previewArea.height
+                width: Math.max(44, root.rightEyeBox.width * previewArea.width)
+                height: Math.max(32, root.rightEyeBox.height * previewArea.height)
+                color: "transparent"
+                border.color: badgeColor(root.rightDecision)
+                border.width: 2
+                radius: 4
+
+                Rectangle {
+                    anchors.bottom: parent.top
+                    anchors.left: parent.left
+                    anchors.bottomMargin: 2
+                    radius: 4
+                    color: "#E0141619"
+                    implicitWidth: rightTag.implicitWidth + 10
+                    implicitHeight: 20
+
+                    Label {
+                        id: rightTag
+                        anchors.centerIn: parent
+                        text: root.rightDecision.toLowerCase()
+                        color: badgeColor(root.rightDecision)
+                        font.pixelSize: 11
+                        font.bold: true
+                    }
+                }
             }
         }
 
-        TabButton {
-            text: "◎  Test"
-            contentItem: Label {
-                text: parent.text
-                color: parent.checked ? accentSage : textSecondary
-                font.pixelSize: 15
-                font.bold: parent.checked
-                horizontalAlignment: Text.AlignHCenter
-                verticalAlignment: Text.AlignVCenter
+        // Status bar
+        Rectangle {
+            Layout.fillWidth: true
+            radius: 14
+            color: surfaceElevated
+            border.color: root.strangerAlert ? alertSoftRed : borderSubtle
+            implicitHeight: statusCol.implicitHeight + 20
+
+            ColumnLayout {
+                id: statusCol
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.top: parent.top
+                anchors.margins: 10
+                spacing: 4
+
+                RowLayout {
+                    Layout.fillWidth: true
+                    Label {
+                        text: "Genel: " + root.overallDecision.toLowerCase()
+                        color: badgeColor(root.overallDecision)
+                        font.pixelSize: 15
+                        font.bold: true
+                    }
+                    Item { Layout.fillWidth: true }
+                    Label {
+                        text: root.envMode === "HOME" ? "Ev (Derin Hafıza)" : "Toplum (Hızlı Koruma)"
+                        color: textSecondary
+                        font.pixelSize: 13
+                    }
+                }
+
+                Label {
+                    text: root.statusHint
+                    color: textPrimary
+                    font.pixelSize: 13
+                    wrapMode: Text.WordWrap
+                    Layout.fillWidth: true
+                }
+            }
+        }
+
+        // Action row: Camera permission / Initial enrollment / Reset
+        RowLayout {
+            Layout.fillWidth: true
+            spacing: 10
+
+            Button {
+                visible: !root.cameraGranted
+                text: "Kamera İzni Ver ve Aç"
+                Layout.fillWidth: true
+                Layout.preferredHeight: 46
+                onClicked: if (iapController) iapController.requestCameraPermission()
+            }
+
+            Button {
+                visible: root.cameraGranted && !root.enrolled
+                text: "İlk Göz Kaydını Al"
+                Layout.fillWidth: true
+                Layout.preferredHeight: 46
+                onClicked: {
+                    if (iapController) {
+                        iapController.enrollCurrentEye([0.25, 0.50, 0.75, 0.40])
+                    }
+                }
+            }
+
+            Button {
+                visible: root.enrolled
+                text: "Kaydı Sıfırla"
+                Layout.fillWidth: true
+                Layout.preferredHeight: 46
+                onClicked: if (iapController) iapController.resetEnrollment()
             }
         }
     }
