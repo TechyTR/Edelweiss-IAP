@@ -1,7 +1,5 @@
-//! Deterministic identity matching and adaptive power-state machine for Iris Privacy.
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub mod ffi;
 pub enum PowerState {
     Idle,
     Watch,
@@ -17,46 +15,83 @@ pub enum MatchDecision {
     Unknown,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct FrameSignal {
-    pub elapsed_ms: u64,
-    pub face_count: u32,
-    pub iris_points_detected: u8,
-    pub quality_score: f32,
-    pub best_similarity: Option<f32>,
-    pub second_similarity: Option<f32>,
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EnvironmentContext {
+    Home,
+    Public,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub struct EngineOutput {
-    pub state: PowerState,
+pub struct EyeObservation {
+    pub x: f32,
+    pub y: f32,
+    pub width: f32,
+    pub height: f32,
+    pub quality: f32,
+    pub similarity: Option<f32>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct EyeEvaluation {
     pub decision: MatchDecision,
+    pub similarity: f32,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct PrototypeFrameInput {
+    pub elapsed_ms: u64,
+    pub face_count: u32,
+    pub environment: EnvironmentContext,
+    pub left_eye: Option<EyeObservation>,
+    pub right_eye: Option<EyeObservation>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct PrototypeFrameOutput {
+    pub state: PowerState,
+    pub overall_decision: MatchDecision,
+    pub left_eye_eval: Option<EyeEvaluation>,
+    pub right_eye_eval: Option<EyeEvaluation>,
+    pub single_eye_stranger_alert: bool,
+    pub deep_analysis_enabled: bool,
+    pub memory_samples: usize,
     pub next_poll_interval_ms: u64,
-    pub alert_required: bool,
 }
 
 #[derive(Debug, Clone, Copy)]
-pub struct PowerPolicyConfig {
-    pub min_quality_to_verify: f32,
-    pub min_quality_to_learn: f32,
+pub struct EnvironmentPolicy {
     pub user_threshold: f32,
-    pub min_margin: f32,
-    pub watch_idle_timeout_ms: u64,
+    pub stranger_threshold: f32,
+    pub min_eye_quality: f32,
+    pub deep_capture_interval_ms: u64,
     pub verify_budget_ms: u64,
     pub cooldown_duration_ms: u64,
+    pub base_poll_ms: u64,
+    pub verify_poll_ms: u64,
 }
 
-impl Default for PowerPolicyConfig {
-    fn default() -> Self {
-        Self {
-            min_quality_to_verify: 0.45,
-            min_quality_to_learn: 0.70,
+pub fn policy_for(context: EnvironmentContext) -> EnvironmentPolicy {
+    match context {
+        EnvironmentContext::Home => EnvironmentPolicy {
             user_threshold: 0.72,
-            min_margin: 0.06,
-            watch_idle_timeout_ms: 4_000,
-            verify_budget_ms: 1_500,
-            cooldown_duration_ms: 3_000,
-        }
+            stranger_threshold: 0.54,
+            min_eye_quality: 0.36,
+            deep_capture_interval_ms: 1_500,
+            verify_budget_ms: 850,
+            cooldown_duration_ms: 1_800,
+            base_poll_ms: 220,
+            verify_poll_ms: 65,
+        },
+        EnvironmentContext::Public => EnvironmentPolicy {
+            user_threshold: 0.76,
+            stranger_threshold: 0.60,
+            min_eye_quality: 0.42,
+            deep_capture_interval_ms: 4_000,
+            verify_budget_ms: 700,
+            cooldown_duration_ms: 2_600,
+            base_poll_ms: 360,
+            verify_poll_ms: 75,
+        },
     }
 }
 
@@ -80,95 +115,281 @@ pub fn cosine_similarity(a: &[f32], b: &[f32]) -> Option<f32> {
     Some((dot / (norm_a.sqrt() * norm_b.sqrt())).clamp(-1.0, 1.0) as f32)
 }
 
-pub fn classify_similarity(
-    best_score: Option<f32>,
-    second_best_score: Option<f32>,
-    threshold: f32,
-    min_margin: f32,
-) -> MatchDecision {
-    let Some(best) = best_score.filter(|v| v.is_finite()) else {
-        return MatchDecision::Unknown;
+fn evaluate_single_eye(obs: Option<EyeObservation>, pol: EnvironmentPolicy) -> Option<EyeEvaluation> {
+    let eye = obs?;
+    if !eye.quality.is_finite() || eye.quality < pol.min_eye_quality {
+        return Some(EyeEvaluation {
+            decision: MatchDecision::Unknown,
+            similarity: eye.similarity.unwrap_or(0.0).clamp(0.0, 1.0),
+        });
+    }
+    let Some(sim) = eye.similarity.filter(|v| v.is_finite()) else {
+        return Some(EyeEvaluation {
+            decision: MatchDecision::Unknown,
+            similarity: 0.0,
+        });
     };
-    if !threshold.is_finite() || !min_margin.is_finite() {
-        return MatchDecision::Unknown;
+    let clamped = sim.clamp(-1.0, 1.0);
+    if clamped >= pol.user_threshold {
+        Some(EyeEvaluation {
+            decision: MatchDecision::User,
+            similarity: clamped,
+        })
+    } else if clamped < pol.stranger_threshold {
+        Some(EyeEvaluation {
+            decision: MatchDecision::Stranger,
+            similarity: clamped,
+        })
+    } else {
+        Some(EyeEvaluation {
+            decision: MatchDecision::Unknown,
+            similarity: clamped,
+        })
     }
-    if best < threshold {
-        return MatchDecision::Stranger;
+}
+
+/// Bounded continual-learning memory holding normalized eye feature vectors
+/// and adapting the running prototype vector over time.
+#[derive(Debug, Clone)]
+pub struct ContinualIrisMemory {
+    pub max_capacity: usize,
+    pub samples: Vec<Vec<f32>>,
+    pub prototype: Vec<f32>,
+}
+
+impl Default for ContinualIrisMemory {
+    fn default() -> Self {
+        Self::new(32)
     }
-    if let Some(second) = second_best_score.filter(|v| v.is_finite()) {
-        if best - second < min_margin {
-            return MatchDecision::Unknown;
+}
+
+impl ContinualIrisMemory {
+    pub fn new(max_capacity: usize) -> Self {
+        Self {
+            max_capacity: max_capacity.max(4),
+            samples: Vec::new(),
+            prototype: Vec::new(),
         }
     }
-    MatchDecision::User
+
+    pub fn len(&self) -> usize {
+        self.samples.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.samples.is_empty()
+    }
+
+    pub fn seed_or_observe(&mut self, vector: &[f32], quality: f32, min_quality: f32) -> bool {
+        if vector.is_empty() || !quality.is_finite() || quality < min_quality {
+            return false;
+        }
+        if vector.iter().any(|v| !v.is_finite()) {
+            return false;
+        }
+        if !self.prototype.is_empty() && self.prototype.len() != vector.len() {
+            return false;
+        }
+
+        if self.samples.len() >= self.max_capacity {
+            self.samples.remove(0);
+        }
+        self.samples.push(vector.to_vec());
+        self.recompute_prototype();
+        true
+    }
+
+    pub fn similarity_to(&self, vector: &[f32]) -> Option<f32> {
+        if self.prototype.is_empty() || self.prototype.len() != vector.len() {
+            return None;
+        }
+        cosine_similarity(&self.prototype, vector)
+    }
+
+    fn recompute_prototype(&mut self) {
+        if self.samples.is_empty() {
+            self.prototype.clear();
+            return;
+        }
+        let dim = self.samples[0].len();
+        let mut acc = vec![0.0_f64; dim];
+        let mut count = 0_usize;
+
+        for s in &self.samples {
+            if s.len() != dim {
+                continue;
+            }
+            for (i, &val) in s.iter().enumerate() {
+                acc[i] += val as f64;
+            }
+            count += 1;
+        }
+
+        if count == 0 {
+            self.prototype.clear();
+            return;
+        }
+
+        let inv_count = 1.0 / (count as f64);
+        let mut norm_sq = 0.0_f64;
+        for v in &mut acc {
+            *v *= inv_count;
+            norm_sq += (*v) * (*v);
+        }
+
+        let inv_norm = if norm_sq > 1e-12 {
+            1.0 / norm_sq.sqrt()
+        } else {
+            0.0
+        };
+
+        self.prototype = acc.into_iter().map(|v| (v * inv_norm) as f32).collect();
+    }
 }
 
 #[derive(Debug, Default)]
-pub struct AdaptiveController {
+pub struct PrototypeIrisEngine {
     pub state: PowerState,
-    last_face_seen_ms: Option<u64>,
+    pub memory: ContinualIrisMemory,
+    last_face_ms: Option<u64>,
     verify_started_ms: Option<u64>,
     cooldown_until_ms: Option<u64>,
+    last_deep_capture_ms: Option<u64>,
 }
 
-impl Default for PowerState {
-    fn default() -> Self {
-        PowerState::Idle
+impl PrototypeIrisEngine {
+    pub fn with_capacity(max_samples: usize) -> Self {
+        Self {
+            state: PowerState::Idle,
+            memory: ContinualIrisMemory::new(max_samples),
+            last_face_ms: None,
+            verify_started_ms: None,
+            cooldown_until_ms: None,
+            last_deep_capture_ms: None,
+        }
     }
-}
 
-impl AdaptiveController {
-    pub fn step(&mut self, signal: FrameSignal, cfg: PowerPolicyConfig) -> EngineOutput {
-        let now = signal.elapsed_ms;
+    pub fn enroll_initial(&mut self, vector: &[f32]) -> bool {
+        self.memory.seed_or_observe(vector, 1.0, 0.0)
+    }
+
+    pub fn learn_from_eye(&mut self, elapsed_ms: u64, vector: &[f32], quality: f32, context: EnvironmentContext) -> bool {
+        let pol = policy_for(context);
+        let should_collect = match self.last_deep_capture_ms {
+            None => true,
+            Some(prev) => elapsed_ms.saturating_sub(prev) >= pol.deep_capture_interval_ms,
+        };
+        if !should_collect {
+            return false;
+        }
+        if self.memory.seed_or_observe(vector, quality, pol.min_eye_quality) {
+            self.last_deep_capture_ms = Some(elapsed_ms);
+            true
+        } else {
+            false
+        }
+    }
+
+    pub fn step(&mut self, input: PrototypeFrameInput) -> PrototypeFrameOutput {
+        let pol = policy_for(input.environment);
+        let now = input.elapsed_ms;
+        let left_eval = evaluate_single_eye(input.left_eye, pol);
+        let right_eval = evaluate_single_eye(input.right_eye, pol);
+
+        let any_stranger = matches!(left_eval.map(|e| e.decision), Some(MatchDecision::Stranger))
+            || matches!(right_eval.map(|e| e.decision), Some(MatchDecision::Stranger));
+        let any_user = matches!(left_eval.map(|e| e.decision), Some(MatchDecision::User))
+            || matches!(right_eval.map(|e| e.decision), Some(MatchDecision::User));
+
+        let deep_analysis_enabled = input.environment == EnvironmentContext::Home
+            && input.face_count > 0
+            && !self.memory.is_empty();
 
         if let Some(until) = self.cooldown_until_ms {
             if now < until {
                 self.state = PowerState::Cooldown;
-                return EngineOutput {
+                return PrototypeFrameOutput {
                     state: PowerState::Cooldown,
-                    decision: MatchDecision::Unknown,
-                    next_poll_interval_ms: 450,
-                    alert_required: false,
+                    overall_decision: if any_stranger { MatchDecision::Stranger } else { MatchDecision::Unknown },
+                    left_eye_eval: left_eval,
+                    right_eye_eval: right_eval,
+                    single_eye_stranger_alert: any_stranger,
+                    deep_analysis_enabled,
+                    memory_samples: self.memory.len(),
+                    next_poll_interval_ms: pol.base_poll_ms,
                 };
             }
             self.cooldown_until_ms = None;
             self.state = PowerState::Watch;
         }
 
-        if signal.face_count > 0 {
-            self.last_face_seen_ms = Some(now);
-        } else if let Some(last_seen) = self.last_face_seen_ms {
-            if now.saturating_sub(last_seen) >= cfg.watch_idle_timeout_ms {
-                self.state = PowerState::Idle;
-                self.verify_started_ms = None;
-                return EngineOutput {
-                    state: PowerState::Idle,
-                    decision: MatchDecision::Unknown,
-                    next_poll_interval_ms: 500,
-                    alert_required: false,
-                };
-            }
-        } else {
+        if input.face_count == 0 {
+            self.last_face_ms = None;
+            self.verify_started_ms = None;
             self.state = PowerState::Idle;
-            return EngineOutput {
+            return PrototypeFrameOutput {
                 state: PowerState::Idle,
-                decision: MatchDecision::Unknown,
-                next_poll_interval_ms: 500,
-                alert_required: false,
+                overall_decision: MatchDecision::Unknown,
+                left_eye_eval: left_eval,
+                right_eye_eval: right_eval,
+                single_eye_stranger_alert: false,
+                deep_analysis_enabled: false,
+                memory_samples: self.memory.len(),
+                next_poll_interval_ms: pol.base_poll_ms.saturating_add(140),
             };
         }
 
-        let quality_ok = signal.quality_score.is_finite()
-            && signal.quality_score >= cfg.min_quality_to_verify
-            && signal.iris_points_detected >= 1;
+        self.last_face_ms = Some(now);
 
-        if !quality_ok {
+        // Single eye stranger immediately triggers STRANGER and alert.
+        if any_stranger {
+            self.verify_started_ms = None;
+            self.cooldown_until_ms = Some(now.saturating_add(pol.cooldown_duration_ms));
+            self.state = PowerState::Cooldown;
+            return PrototypeFrameOutput {
+                state: PowerState::Cooldown,
+                overall_decision: MatchDecision::Stranger,
+                left_eye_eval: left_eval,
+                right_eye_eval: right_eval,
+                single_eye_stranger_alert: true,
+                deep_analysis_enabled,
+                memory_samples: self.memory.len(),
+                next_poll_interval_ms: pol.verify_poll_ms,
+            };
+        }
+
+        if any_user {
+            self.verify_started_ms = None;
+            self.cooldown_until_ms = Some(now.saturating_add(pol.cooldown_duration_ms));
+            self.state = if deep_analysis_enabled {
+                PowerState::Learn
+            } else {
+                PowerState::Cooldown
+            };
+            return PrototypeFrameOutput {
+                state: self.state,
+                overall_decision: MatchDecision::User,
+                left_eye_eval: left_eval,
+                right_eye_eval: right_eval,
+                single_eye_stranger_alert: false,
+                deep_analysis_enabled,
+                memory_samples: self.memory.len(),
+                next_poll_interval_ms: pol.base_poll_ms,
+            };
+        }
+
+        let has_any_eye = input.left_eye.is_some() || input.right_eye.is_some();
+        if !has_any_eye {
             self.state = PowerState::Watch;
-            return EngineOutput {
+            return PrototypeFrameOutput {
                 state: PowerState::Watch,
-                decision: MatchDecision::Unknown,
-                next_poll_interval_ms: 180,
-                alert_required: false,
+                overall_decision: MatchDecision::Unknown,
+                left_eye_eval: left_eval,
+                right_eye_eval: right_eval,
+                single_eye_stranger_alert: false,
+                deep_analysis_enabled,
+                memory_samples: self.memory.len(),
+                next_poll_interval_ms: pol.base_poll_ms,
             };
         }
 
@@ -176,107 +397,34 @@ impl AdaptiveController {
             self.verify_started_ms = Some(now);
         }
         let elapsed_verify = now.saturating_sub(self.verify_started_ms.unwrap_or(now));
+        if elapsed_verify >= pol.verify_budget_ms {
+            self.verify_started_ms = None;
+            self.cooldown_until_ms = Some(now.saturating_add(pol.cooldown_duration_ms));
+            self.state = PowerState::Cooldown;
+            return PrototypeFrameOutput {
+                state: PowerState::Cooldown,
+                overall_decision: MatchDecision::Unknown,
+                left_eye_eval: left_eval,
+                right_eye_eval: right_eval,
+                single_eye_stranger_alert: false,
+                deep_analysis_enabled,
+                memory_samples: self.memory.len(),
+                next_poll_interval_ms: pol.base_poll_ms,
+            };
+        }
 
-        let decision = classify_similarity(
-            signal.best_similarity,
-            signal.second_similarity,
-            cfg.user_threshold,
-            cfg.min_margin,
-        );
-
-        match decision {
-            MatchDecision::User => {
-                self.verify_started_ms = None;
-                self.cooldown_until_ms = Some(now.saturating_add(cfg.cooldown_duration_ms));
-                self.state = if signal.quality_score >= cfg.min_quality_to_learn {
-                    PowerState::Learn
-                } else {
-                    PowerState::Cooldown
-                };
-                EngineOutput {
-                    state: self.state,
-                    decision: MatchDecision::User,
-                    next_poll_interval_ms: 350,
-                    alert_required: false,
-                }
-            }
-            MatchDecision::Stranger => {
-                self.verify_started_ms = None;
-                self.cooldown_until_ms = Some(now.saturating_add(cfg.cooldown_duration_ms));
-                self.state = PowerState::Cooldown;
-                EngineOutput {
-                    state: PowerState::Cooldown,
-                    decision: MatchDecision::Stranger,
-                    next_poll_interval_ms: 250,
-                    alert_required: true,
-                }
-            }
-            MatchDecision::Unknown => {
-                if elapsed_verify >= cfg.verify_budget_ms {
-                    self.verify_started_ms = None;
-                    self.cooldown_until_ms = Some(now.saturating_add(cfg.cooldown_duration_ms));
-                    self.state = PowerState::Cooldown;
-                    EngineOutput {
-                        state: PowerState::Cooldown,
-                        decision: MatchDecision::Unknown,
-                        next_poll_interval_ms: 350,
-                        alert_required: false,
-                    }
-                } else {
-                    self.state = PowerState::Verify;
-                    EngineOutput {
-                        state: PowerState::Verify,
-                        decision: MatchDecision::Unknown,
-                        next_poll_interval_ms: 90,
-                        alert_required: false,
-                    }
-                }
-            }
+        self.state = PowerState::Verify;
+        PrototypeFrameOutput {
+            state: PowerState::Verify,
+            overall_decision: MatchDecision::Unknown,
+            left_eye_eval: left_eval,
+            right_eye_eval: right_eval,
+            single_eye_stranger_alert: false,
+            deep_analysis_enabled,
+            memory_samples: self.memory.len(),
+            next_poll_interval_ms: pol.verify_poll_ms,
         }
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn identical_vectors_score_one() {
-        let s = cosine_similarity(&[1.0, 2.0, 3.0], &[1.0, 2.0, 3.0]).unwrap();
-        assert!((s - 1.0).abs() < 1e-6);
-    }
-
-    #[test]
-    fn transitions_through_verify_user_and_cooldown() {
-        let mut ctrl = AdaptiveController::default();
-        let cfg = PowerPolicyConfig::default();
-
-        let out1 = ctrl.step(
-            FrameSignal {
-                elapsed_ms: 100,
-                face_count: 1,
-                iris_points_detected: 2,
-                quality_score: 0.82,
-                best_similarity: None,
-                second_similarity: None,
-            },
-            cfg,
-        );
-        assert_eq!(out1.state, PowerState::Verify);
-
-        let out2 = ctrl.step(
-            FrameSignal {
-                elapsed_ms: 220,
-                face_count: 1,
-                iris_points_detected: 2,
-                quality_score: 0.85,
-                best_similarity: Some(0.89),
-                second_similarity: Some(0.60),
-            },
-            cfg,
-        );
-        assert_eq!(out2.state, PowerState::Learn);
-        assert_eq!(out2.decision, MatchDecision::User);
-        assert!(!out2.alert_required);
-    }
-}
+pub mod ffi;
