@@ -1,4 +1,5 @@
 #include "IapController.hpp"
+#include <QSettings>
 #include <QUuid>
 #include <algorithm>
 
@@ -25,7 +26,14 @@ QString decisionToString(uint32_t code) {
 
 IapController::IapController(QObject* parent)
     : QObject(parent),
-      m_rustController(iap_controller_new()) {}
+      m_rustController(iap_controller_new()) {
+    QSettings settings;
+    m_enrolled = settings.value(QStringLiteral("profile/enrolled"), false).toBool();
+    m_irisId = settings.value(QStringLiteral("profile/irisId"), QString()).toString();
+    if (m_enrolled && !m_irisId.isEmpty()) {
+        m_statusHint = QStringLiteral("Kayıtlı yerel profil yüklendi.");
+    }
+}
 
 IapController::~IapController() {
     if (m_rustController != nullptr) {
@@ -37,6 +45,8 @@ IapController::~IapController() {
 void IapController::setEnrolled(bool value) {
     if (m_enrolled == value) return;
     m_enrolled = value;
+    QSettings settings;
+    settings.setValue(QStringLiteral("profile/enrolled"), m_enrolled);
     emit stateChanged();
 }
 
@@ -45,6 +55,11 @@ void IapController::createProfile() {
     m_irisId = QStringLiteral("IRIS-") + raw;
     m_enrolled = true;
     m_statusHint = QStringLiteral("Yerel profil oluşturuldu. Canlı test sekmesinden doğrulamayı deneyebilirsin.");
+
+    QSettings settings;
+    settings.setValue(QStringLiteral("profile/enrolled"), true);
+    settings.setValue(QStringLiteral("profile/irisId"), m_irisId);
+
     emit stateChanged();
 }
 
@@ -55,6 +70,11 @@ void IapController::resetProfile() {
     m_powerState = QStringLiteral("IDLE");
     m_alertActive = false;
     m_statusHint = QStringLiteral("Profil sıfırlandı. Yeniden kayıt için gözlerini hizala.");
+
+    QSettings settings;
+    settings.remove(QStringLiteral("profile/enrolled"));
+    settings.remove(QStringLiteral("profile/irisId"));
+
     emit stateChanged();
 }
 
