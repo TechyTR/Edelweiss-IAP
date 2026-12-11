@@ -1,6 +1,6 @@
 use crate::{
-    cosine_similarity, AdaptiveController, EngineOutput, FrameSignal, MatchDecision,
-    PowerPolicyConfig, PowerState,
+    classify_similarity, cosine_similarity, AdaptiveController, EngineOutput, FrameSignal,
+    MatchDecision, PowerPolicyConfig, PowerState,
 };
 use std::slice;
 
@@ -11,6 +11,18 @@ pub struct CIapStepOutput {
     pub decision: u32,
     pub next_poll_interval_ms: u64,
     pub alert_required: u8,
+}
+
+fn fast_rgb_config() -> PowerPolicyConfig {
+    PowerPolicyConfig {
+        min_quality_to_verify: 0.38,
+        min_quality_to_learn: 0.65,
+        user_threshold: 0.70,
+        min_margin: 0.05,
+        watch_idle_timeout_ms: 3_500,
+        verify_budget_ms: 900,
+        cooldown_duration_ms: 2_200,
+    }
 }
 
 fn map_state(s: PowerState) -> u32 {
@@ -59,7 +71,7 @@ pub unsafe extern "C" fn iap_controller_step(
         return CIapStepOutput {
             state: 0,
             decision: 0,
-            next_poll_interval_ms: 500,
+            next_poll_interval_ms: 450,
             alert_required: 0,
         };
     }
@@ -82,7 +94,7 @@ pub unsafe extern "C" fn iap_controller_step(
         },
     };
 
-    let out: EngineOutput = ctrl.step(signal, PowerPolicyConfig::default());
+    let out: EngineOutput = ctrl.step(signal, fast_rgb_config());
     CIapStepOutput {
         state: map_state(out.state),
         decision: map_decision(out.decision),
@@ -110,4 +122,28 @@ pub unsafe extern "C" fn iap_cosine_similarity(
         }
         None => 0,
     }
+}
+
+// Single-eye or dual-eye immediate decision helper for fast RGB verification.
+#[no_mangle]
+pub unsafe extern "C" fn iap_decide_single_or_pair(
+    left_sim: f32,
+    has_left: u8,
+    right_sim: f32,
+    has_right: u8,
+    threshold: f32,
+    min_margin: f32,
+) -> u32 {
+    let best = match (has_left != 0, has_right != 0) {
+        (true, true) => Some(left_sim.max(right_sim)),
+        (true, false) => Some(left_sim),
+        (false, true) => Some(right_sim),
+        (false, false) => None,
+    };
+    let second = if has_left != 0 && has_right != 0 {
+        Some(left_sim.min(right_sim))
+    } else {
+        None
+    };
+    map_decision(classify_similarity(best, second, threshold, min_margin))
 }
