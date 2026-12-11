@@ -11,7 +11,6 @@ import com.google.mediapipe.tasks.components.containers.NormalizedLandmark
 import com.google.mediapipe.tasks.core.BaseOptions
 import com.google.mediapipe.tasks.vision.core.RunningMode
 import com.google.mediapipe.tasks.vision.facelandmarker.FaceLandmarker
-import java.nio.ByteBuffer
 import kotlin.math.hypot
 
 data class IrisEyePoint(
@@ -31,6 +30,10 @@ data class IrisFrameResult(
     val singleEyeMode: Boolean = false
 )
 
+/**
+ * Safe first-stage detector: MediaPipe face/iris landmarks only.
+ * It deliberately does not call native JNI code or claim identity recognition.
+ */
 class IrisLandmarkAnalyzer(
     context: Context,
     private val onResult: (IrisFrameResult) -> Unit,
@@ -40,12 +43,17 @@ class IrisLandmarkAnalyzer(
     private val landmarker: FaceLandmarker
     private var lastFrameAt = 0L
     @Volatile private var closed = false
-    @Volatile var minPollIntervalMs: Long = 90L
-
-    private var rgbaDirectBuffer: ByteBuffer? = null
-    private var rawBitmap: Bitmap? = null
+    @Volatile var minPollIntervalMs: Long = 120L
 
     init {
+        val modelAvailable = try {
+            context.applicationContext.assets.open("face_landmarker.task").use { true }
+        } catch (_: Exception) {
+            false
+        }
+        check(modelAvailable) {
+            "MediaPipe modeli bulunamadı (face_landmarker.task). Uygulama paketinde model yok."
+        }
         val options = FaceLandmarker.FaceLandmarkerOptions.builder()
             .setBaseOptions(BaseOptions.builder().setModelAssetPath("face_landmarker.task").build())
             .setRunningMode(RunningMode.VIDEO)
@@ -69,63 +77,56 @@ class IrisLandmarkAnalyzer(
         }
         lastFrameAt = timestamp
 
+        var bitmap: Bitmap? = null
         try {
-            val yPlane = imageProxy.planes[0]
-            val step = maxOf(1, imageProxy.height / 24)
-            val lumaQuality = NativeBridge.frameLumaQualityDirect(
-                yBuffer = yPlane.buffer,
-                width = imageProxy.width,
-                height = imageProxy.height,
-                rowStride = yPlane.rowStride,
-                pixelStride = yPlane.pixelStride,
-                step = step
-            )
-            val luma = averageLuma(imageProxy)
-            val (bitmap, rgbaBuf) = imageProxyToBitmapAndRgba(imageProxy)
+            val source = imageProxy.toBitmap()
+            val rotation = imageProxy.imageInfo.rotationDegrees
+            bitmap = if (rotation == 0) source else {
+                val matrix = Matrix().apply { postRotate(rotation.toFloat()) }
+                Bitmap.createBitmap(source, 0, 0, source.width, source.height, matrix, true)
+                    .also { if (it !== source) source.recycle() }
+            }
+
+            val mpImage = BitmapImageBuilder(bitmap).build()
             try {
-                val mpImage = BitmapImageBuilder(bitmap).build()
-                try {
-                    val result = landmarker.detectForVideo(mpImage, timestamp)
-                    val face = result.faceLandmarks().firstOrNull()
-                    val eyes = if (face != null && face.size >= 478) {
-                        listOfNotNull(
-                            irisPoint(face, 468, 469, 471, bitmap.width, bitmap.height, rgbaBuf),
-                            irisPoint(face, 473, 474, 476, bitmap.width, bitmap.height, rgbaBuf)
-                        )
-                    } else {
-                        emptyList()
-                    }
-                    val faceCount = if (face == null) 0 else 1
-                    minPollIntervalMs = NativeBridge.stepAdaptivePollMs(
-                        elapsedMs = timestamp,
-                        faceCount = faceCount,
-                        irisPoints = eyes.size,
-                        qualityScore = lumaQuality
+                val result = landmarker.detectForVideo(mpImage, timestamp)
+                val faces = result.faceLandmarks()
+                val face = faces.firstOrNull()
+                val eyes = if (face != null && face.size >= 478) {
+                    listOfNotNull(
+                        irisPoint(face, 468, 469, 471, bitmap.width, bitmap.height),
+                        irisPoint(face, 473, 474, 476, bitmap.width, bitmap.height)
                     )
-                    if (!closed) {
-                        onResult(
-                            IrisFrameResult(
-                                eyes = eyes,
-                                faceCount = faceCount,
-                                frameWidth = bitmap.width,
-                                frameHeight = bitmap.height,
-                                averageLuma = luma,
-                                lumaQualityScore = lumaQuality,
-                                singleEyeMode = eyes.size == 1
-                            )
+                } else {
+                    emptyList()
+                }
+                val luma = averageLuma(imageProxy)
+                val quality = when {
+                    luma < 35 || luma > 245 -> 0.15f
+                    luma < 55 || luma > 225 -> 0.45f
+                    else -> 0.75f
+                }
+                minPollIntervalMs = if (face == null) 300L else if (eyes.isEmpty()) 160L else 100L
+                if (!closed) {
+                    onResult(
+                        IrisFrameResult(
+                            eyes = eyes,
+                            faceCount = faces.size,
+                            frameWidth = bitmap.width,
+                            frameHeight = bitmap.height,
+                            averageLuma = luma,
+                            lumaQualityScore = quality,
+                            singleEyeMode = eyes.size == 1
                         )
-                    }
-                } finally {
-                    mpImage.close()
+                    )
                 }
             } finally {
-                if (bitmap !== rawBitmap) {
-                    bitmap.recycle()
-                }
+                mpImage.close()
             }
         } catch (error: Exception) {
             if (!closed) onError(error)
         } finally {
+            bitmap?.recycle()
             imageProxy.close()
         }
     }
@@ -136,8 +137,7 @@ class IrisLandmarkAnalyzer(
         edgeAIndex: Int,
         edgeBIndex: Int,
         width: Int,
-        height: Int,
-        rgbaBuf: ByteBuffer
+        height: Int
     ): IrisEyePoint? {
         val center = landmarks[centerIndex]
         val edgeA = landmarks[edgeAIndex]
@@ -147,19 +147,9 @@ class IrisLandmarkAnalyzer(
             (edgeA.y() - edgeB.y()) * height
         )
         if (!center.x().isFinite() || !center.y().isFinite() ||
-            !diameter.isFinite() || diameter < 6f
+            !diameter.isFinite() || diameter < 4f
         ) return null
-
-        rgbaBuf.rewind()
-        val feature = NativeBridge.extractRgbIrisFeature(
-            rgbaBuf = rgbaBuf,
-            width = width,
-            height = height,
-            normCenterX = center.x(),
-            normCenterY = center.y(),
-            radiusPx = diameter * 0.5f
-        )
-        return IrisEyePoint(center.x(), center.y(), diameter, feature)
+        return IrisEyePoint(center.x(), center.y(), diameter)
     }
 
     private fun averageLuma(proxy: ImageProxy): Int {
@@ -178,53 +168,8 @@ class IrisLandmarkAnalyzer(
         return if (samples == 0) 0 else (total / samples).toInt()
     }
 
-    private fun imageProxyToBitmapAndRgba(proxy: ImageProxy): Pair<Bitmap, ByteBuffer> {
-        val width = proxy.width
-        val height = proxy.height
-        val neededBytes = width * height * 4
-
-        val rgbaBuf = rgbaDirectBuffer?.takeIf { it.capacity() >= neededBytes }
-            ?: ByteBuffer.allocateDirect(neededBytes).also { rgbaDirectBuffer = it }
-        rgbaBuf.rewind()
-
-        val baseBitmap = rawBitmap?.takeIf {
-            !it.isRecycled && it.width == width && it.height == height
-        } ?: Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).also {
-            rawBitmap?.recycle()
-            rawBitmap = it
-        }
-
-        val planes = proxy.planes
-        val ok = NativeBridge.yuv420ToRgbaDirect(
-            yBuf = planes[0].buffer,
-            yRowStride = planes[0].rowStride,
-            yPixelStride = planes[0].pixelStride,
-            uBuf = planes[1].buffer,
-            uRowStride = planes[1].rowStride,
-            uPixelStride = planes[1].pixelStride,
-            vBuf = planes[2].buffer,
-            vRowStride = planes[2].rowStride,
-            vPixelStride = planes[2].pixelStride,
-            outRgbaBuf = rgbaBuf,
-            width = width,
-            height = height
-        )
-        if (!ok) error("Native YUV to RGBA conversion failed")
-
-        rgbaBuf.rewind()
-        baseBitmap.copyPixelsFromBuffer(rgbaBuf)
-
-        val rotation = proxy.imageInfo.rotationDegrees
-        if (rotation == 0) return baseBitmap to rgbaBuf
-        val matrix = Matrix().apply { postRotate(rotation.toFloat()) }
-        return Bitmap.createBitmap(baseBitmap, 0, 0, width, height, matrix, true) to rgbaBuf
-    }
-
     fun close() {
         closed = true
         landmarker.close()
-        rawBitmap?.recycle()
-        rawBitmap = null
-        rgbaDirectBuffer = null
     }
 }
