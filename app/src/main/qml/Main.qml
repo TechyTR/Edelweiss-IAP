@@ -20,13 +20,15 @@ ApplicationWindow {
     readonly property color warnAmber: "#D9A76A"
     readonly property color alertSoftRed: "#D47A7A"
 
-    property bool enrolled: false
-    property string irisId: "IRIS-8F4A21C0"
-    property string powerState: "WATCH"
-    property string identityDecision: "UNKNOWN"
-    property int irisPointsCount: 2
-    property real qualityScore: 0.78
-    property string statusHint: "Göz hizalaması dengeli; düşük ışık modu aktif."
+    readonly property bool enrolled: iapController ? iapController.enrolled : false
+    readonly property string irisId: iapController ? iapController.irisId : ""
+    readonly property string powerState: iapController ? iapController.powerState : "IDLE"
+    readonly property string identityDecision: iapController ? iapController.identityDecision : "UNKNOWN"
+    readonly property int irisPointsCount: iapController ? iapController.irisPointsCount : 0
+    readonly property real qualityScore: iapController ? iapController.qualityScore : 0.0
+    readonly property string statusHint: iapController ? iapController.statusHint : "Kamera hazırlanıyor..."
+    readonly property bool alertActive: iapController ? iapController.alertActive : false
+
     property int currentTab: 0
 
     color: bgComfort
@@ -163,7 +165,12 @@ ApplicationWindow {
                     enabled: root.qualityScore >= 0.45 && root.irisPointsCount >= 1
                     Layout.fillWidth: true
                     Layout.preferredHeight: 50
-                    onClicked: root.enrolled = true
+                    onClicked: {
+                        if (iapController) {
+                            iapController.createProfile()
+                            root.currentTab = 0
+                        }
+                    }
 
                     background: Rectangle {
                         radius: 14
@@ -219,7 +226,7 @@ ApplicationWindow {
                             font.bold: true
                         }
                         Label {
-                            text: root.irisId
+                            text: root.irisId.length > 0 ? root.irisId : "Profil oluşturulmadı"
                             color: textPrimary
                             font.pixelSize: 20
                             font.bold: true
@@ -276,7 +283,12 @@ ApplicationWindow {
                     text: "Kaydı Sıfırla"
                     Layout.fillWidth: true
                     Layout.preferredHeight: 48
-                    onClicked: root.enrolled = false
+                    onClicked: {
+                        if (iapController) {
+                            iapController.resetProfile()
+                            root.currentTab = 0
+                        }
+                    }
 
                     background: Rectangle {
                         radius: 14
@@ -303,8 +315,8 @@ ApplicationWindow {
                 Layout.fillHeight: true
                 radius: 22
                 color: surfaceComfort
-                border.color: root.identityDecision === "STRANGER" ? alertSoftRed : borderSubtle
-                border.width: root.identityDecision === "STRANGER" ? 2 : 1
+                border.color: (root.alertActive || root.identityDecision === "STRANGER") ? alertSoftRed : borderSubtle
+                border.width: (root.alertActive || root.identityDecision === "STRANGER") ? 2 : 1
 
                 Label {
                     anchors.centerIn: parent
