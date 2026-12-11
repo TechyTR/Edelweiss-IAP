@@ -33,6 +33,15 @@ object NativeBridge {
         height: Int
     ): Boolean
 
+    external fun extractRgbIrisFeature(
+        rgbaBuf: ByteBuffer,
+        width: Int,
+        height: Int,
+        normCenterX: Float,
+        normCenterY: Float,
+        radiusPx: Float
+    ): FloatArray?
+
     external fun stepAdaptivePollMs(
         elapsedMs: Long,
         faceCount: Int,
