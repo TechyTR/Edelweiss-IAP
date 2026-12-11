@@ -2,9 +2,10 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <vector>
 
 namespace {
-constexpr char kEngineVersion[] = "IAP Vision Core 0.4.0-adaptive";
+constexpr char kEngineVersion[] = "IAP Vision Core 0.5.0-rgb-iris";
 
 inline uint8_t clamp_u8(int v) {
     return static_cast<uint8_t>(std::clamp(v, 0, 255));
@@ -119,7 +120,93 @@ Java_com_nevruz_edelweiss_iap_core_1vision_NativeBridge_yuv420ToRgbaDirect(
     return JNI_TRUE;
 }
 
-// Updates the adaptive power state machine and returns the recommended next poll interval (ms).
+// Extracts an RGB radial/angular + color feature vector around a single eye center in RGBA buffer.
+extern "C"
+JNIEXPORT jfloatArray JNICALL
+Java_com_nevruz_edelweiss_iap_core_1vision_NativeBridge_extractRgbIrisFeature(
+    JNIEnv* env, jobject /* thiz */,
+    jobject rgbaBuf, jint width, jint height,
+    jfloat normCenterX, jfloat normCenterY, jfloat radiusPx
+) {
+    if (rgbaBuf == nullptr || width <= 0 || height <= 0 || radiusPx < 4.0f) {
+        return nullptr;
+    }
+    const auto* rgba = static_cast<const uint8_t*>(env->GetDirectBufferAddress(rgbaBuf));
+    const jlong cap = env->GetDirectBufferCapacity(rgbaBuf);
+    if (rgba == nullptr || cap < static_cast<jlong>(width) * height * 4) {
+        return nullptr;
+    }
+
+    const float cx = normCenterX * static_cast<float>(width);
+    const float cy = normCenterY * static_cast<float>(height);
+    const float rInner = std::max(2.0f, radiusPx * 0.25f);
+    const float rOuter = std::max(rInner + 2.0f, radiusPx * 0.85f);
+
+    constexpr int kAngles = 16;
+    constexpr int kRings = 3;
+    std::vector<float> feat;
+    feat.reserve(kAngles * kRings + 4);
+
+    double sumR = 0.0, sumG = 0.0, sumB = 0.0;
+    uint64_t colorSamples = 0;
+
+    for (int ring = 0; ring < kRings; ++ring) {
+        const float t = (kRings == 1) ? 0.5f : static_cast<float>(ring) / static_cast<float>(kRings - 1);
+        const float rad = rInner + t * (rOuter - rInner);
+        for (int a = 0; a < kAngles; ++a) {
+            const float angle = (2.0f * 3.14159265358979323846f * static_cast<float>(a)) /
+                                static_cast<float>(kAngles);
+            const int px = static_cast<int>(std::lround(cx + std::cos(angle) * rad));
+            const int py = static_cast<int>(std::lround(cy + std::sin(angle) * rad));
+            if (px < 0 || px >= width || py < 0 || py >= height) {
+                feat.push_back(0.0f);
+                continue;
+            }
+            const int64_t idx = (static_cast<int64_t>(py) * width + px) * 4;
+            const float r = static_cast<float>(rgba[idx + 0]) / 255.0f;
+            const float g = static_cast<float>(rgba[idx + 1]) / 255.0f;
+            const float b = static_cast<float>(rgba[idx + 2]) / 255.0f;
+            const float luma = 0.299f * r + 0.587f * g + 0.114f * b;
+
+            sumR += r;
+            sumG += g;
+            sumB += b;
+            ++colorSamples;
+
+            feat.push_back(luma);
+        }
+    }
+
+    if (colorSamples > 0) {
+        const float meanR = static_cast<float>(sumR / static_cast<double>(colorSamples));
+        const float meanG = static_cast<float>(sumG / static_cast<double>(colorSamples));
+        const float meanB = static_cast<float>(sumB / static_cast<double>(colorSamples));
+        const float denom = std::max(1e-4f, meanR + meanG + meanB);
+        feat.push_back(meanR / denom);
+        feat.push_back(meanG / denom);
+        feat.push_back(meanB / denom);
+        feat.push_back((meanR + meanG + meanB) / 3.0f);
+    } else {
+        feat.insert(feat.end(), {0.33f, 0.33f, 0.33f, 0.0f});
+    }
+
+    // L2 normalize so cosine similarity is scale-invariant under RGB lighting shifts.
+    double normSq = 0.0;
+    for (float v : feat) {
+        normSq += static_cast<double>(v) * static_cast<double>(v);
+    }
+    const float invNorm = (normSq > 1e-9) ? static_cast<float>(1.0 / std::sqrt(normSq)) : 0.0f;
+    for (float& v : feat) {
+        v *= invNorm;
+    }
+
+    jfloatArray out = env->NewFloatArray(static_cast<jsize>(feat.size()));
+    if (out != nullptr) {
+        env->SetFloatArrayRegion(out, 0, static_cast<jsize>(feat.size()), feat.data());
+    }
+    return out;
+}
+
 extern "C"
 JNIEXPORT jlong JNICALL
 Java_com_nevruz_edelweiss_iap_core_1vision_NativeBridge_stepAdaptivePollMs(
@@ -128,33 +215,34 @@ Java_com_nevruz_edelweiss_iap_core_1vision_NativeBridge_stepAdaptivePollMs(
 ) {
     if (g_state.cooldownUntilMs >= 0 && elapsedMs < g_state.cooldownUntilMs) {
         g_state.powerState = 4;  // COOLDOWN
-        return 450;
+        return 350;
     }
     g_state.cooldownUntilMs = -1;
 
     if (faceCount > 0) {
         g_state.lastFaceSeenMs = elapsedMs;
-    } else if (g_state.lastFaceSeenMs < 0 || (elapsedMs - g_state.lastFaceSeenMs) >= 4000) {
+    } else if (g_state.lastFaceSeenMs < 0 || (elapsedMs - g_state.lastFaceSeenMs) >= 3500) {
         g_state.powerState = 0;  // IDLE
         g_state.verifyStartedMs = -1;
-        return 500;
+        return 450;
     }
 
-    if (irisPoints < 1 || qualityScore < 0.45f) {
+    // Single-eye (irisPoints >= 1) is accepted immediately into fast verification.
+    if (irisPoints < 1 || qualityScore < 0.38f) {
         g_state.powerState = 1;  // WATCH
-        return 180;
+        return 140;
     }
 
     if (g_state.verifyStartedMs < 0) {
         g_state.verifyStartedMs = elapsedMs;
     }
-    if ((elapsedMs - g_state.verifyStartedMs) >= 1500) {
+    if ((elapsedMs - g_state.verifyStartedMs) >= 900) {
         g_state.verifyStartedMs = -1;
-        g_state.cooldownUntilMs = elapsedMs + 3000;
+        g_state.cooldownUntilMs = elapsedMs + 2200;
         g_state.powerState = 4;  // COOLDOWN
-        return 350;
+        return 300;
     }
 
     g_state.powerState = 2;  // VERIFY
-    return 90;
+    return 70;
 }
