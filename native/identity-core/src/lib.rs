@@ -1,6 +1,7 @@
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum PowerState {
+    #[default]
     Idle,
     Watch,
     Verify,
