@@ -18,6 +18,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import com.nevruz.edelweiss.iap.core.camera.FrontCameraPreview
+import com.nevruz.edelweiss.iap.core.vision.IrisCaptureQualityEvaluator
 import com.nevruz.edelweiss.iap.core.vision.IrisFrameResult
 
 class MainActivity : ComponentActivity() {
@@ -47,8 +48,11 @@ class MainActivity : ComponentActivity() {
                         Modifier.fillMaxSize().padding(20.dp),
                         verticalArrangement = Arrangement.spacedBy(16.dp)
                     ) {
-                        Text("Göz Algılayıcısı", style = MaterialTheme.typography.headlineMedium,
-                            color = Color(0xFFE8FFF1))
+                        Text(
+                            "Göz Algılayıcısı",
+                            style = MaterialTheme.typography.headlineMedium,
+                            color = Color(0xFFE8FFF1)
+                        )
                         Text("Görsel analiz prototipi", color = Color(0xFF9BB8A7))
 
                         if (cameraGranted) {
@@ -60,10 +64,16 @@ class MainActivity : ComponentActivity() {
                                 FrontCameraPreview(
                                     modifier = Modifier.fillMaxSize(),
                                     onIrisFrame = { frame: IrisFrameResult ->
-                                        frameStatus = when {
-                                            frame.faceCount == 0 -> "Yüz algılanmadı"
-                                            frame.eyes.isEmpty() -> "Yüz algılandı · Göz noktaları bekleniyor"
-                                            else -> "Yüz algılandı · " + frame.eyes.size + " göz noktası"
+                                        val quality = IrisCaptureQualityEvaluator.evaluate(frame)
+                                        val diameter = frame.eyes.maxOfOrNull { it.diameterPx }
+                                        frameStatus = buildString {
+                                            append(quality.messageTr)
+                                            append("\nYüz: ${frame.faceCount} · Göz noktası: ${frame.eyes.size}")
+                                            if (diameter != null) {
+                                                append("\nEn büyük tahmini iris çapı: ${"%.1f".format(diameter)} px")
+                                            }
+                                            append("\nOrtalama parlaklık: ${frame.averageLuma}/255")
+                                            append("\nKare: ${frame.frameWidth}×${frame.frameHeight}")
                                         }
                                         cameraError = null
                                     },
@@ -74,6 +84,12 @@ class MainActivity : ComponentActivity() {
                                 )
                             }
                             Text(frameStatus, color = Color(0xFFC7E8D3))
+                            Text(
+                                "Bu aşama yalnızca görüntü kalitesini ve göz noktalarını ölçer; " +
+                                    "kimlik doğrulaması yapmaz.",
+                                color = Color(0xFF9BB8A7),
+                                style = MaterialTheme.typography.bodySmall
+                            )
                             Button(
                                 onClick = {
                                     cameraGranted = false
