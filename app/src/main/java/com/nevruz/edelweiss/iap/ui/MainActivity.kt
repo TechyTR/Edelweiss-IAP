@@ -73,6 +73,7 @@ class MainActivity : ComponentActivity() {
                                                 append("\nEn büyük tahmini iris çapı: ${"%.1f".format(diameter)} px")
                                             }
                                             append("\nOrtalama parlaklık: ${frame.averageLuma}/255")
+                                            append("\nKare kontrastı (std. sapma): ${"%.1f".format(frame.lumaStdDev)}")
                                             append("\nKare: ${frame.frameWidth}×${frame.frameHeight}")
                                         }
                                         cameraError = null
