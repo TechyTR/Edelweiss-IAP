@@ -4,6 +4,9 @@ use crate::{
 };
 use std::slice;
 
+const MAX_FEATURE_DIMENSION: usize = 512;
+const MAX_MEMORY_SAMPLES: usize = 256;
+
 #[repr(C)]
 #[derive(Debug, Clone, Copy)]
 pub struct CPrototypeOutput {
@@ -38,16 +41,18 @@ fn map_decision(d: MatchDecision) -> u32 {
 }
 
 fn parse_env(env_code: u32) -> EnvironmentContext {
-    if env_code == 1 {
-        EnvironmentContext::Public
-    } else {
-        EnvironmentContext::Home
+    match env_code {
+        0 => EnvironmentContext::Home,
+        1 => EnvironmentContext::Public,
+        // Invalid/unknown contexts use the more conservative public policy.
+        _ => EnvironmentContext::Public,
     }
 }
 
 #[no_mangle]
 pub extern "C" fn iap_proto_engine_new(max_memory_samples: usize) -> *mut PrototypeIrisEngine {
-    Box::into_raw(Box::new(PrototypeIrisEngine::with_capacity(max_memory_samples)))
+    let bounded_capacity = max_memory_samples.clamp(4, MAX_MEMORY_SAMPLES);
+    Box::into_raw(Box::new(PrototypeIrisEngine::with_capacity(bounded_capacity)))
 }
 
 #[no_mangle]
@@ -63,7 +68,7 @@ pub unsafe extern "C" fn iap_proto_enroll(
     vec_ptr: *const f32,
     len: usize,
 ) -> u8 {
-    if ptr.is_null() || vec_ptr.is_null() || len == 0 {
+    if ptr.is_null() || vec_ptr.is_null() || len == 0 || len > MAX_FEATURE_DIMENSION {
         return 0;
     }
     let engine = &mut *ptr;
@@ -203,4 +208,59 @@ pub unsafe extern "C" fn iap_proto_step(
 #[no_mangle]
 pub unsafe extern "C" fn iap_memory_capacity_default() -> usize {
     ContinualIrisMemory::default().max_capacity
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn unknown_environment_uses_conservative_public_policy() {
+        let public = crate::policy_for(EnvironmentContext::Public);
+        let unknown = crate::policy_for(parse_env(u32::MAX));
+        assert_eq!(unknown.user_threshold, public.user_threshold);
+        assert_eq!(unknown.min_eye_quality, public.min_eye_quality);
+        assert_eq!(unknown.base_poll_ms, public.base_poll_ms);
+    }
+
+    #[test]
+    fn null_engine_operations_fail_safely() {
+        let mut similarity = 123.0_f32;
+        let result = unsafe {
+            iap_proto_similarity(
+                std::ptr::null(),
+                [0.1_f32].as_ptr(),
+                1,
+                &mut similarity,
+            )
+        };
+        assert_eq!(result, 0);
+        assert_eq!(similarity, 123.0);
+
+        let enrolled = unsafe {
+            iap_proto_enroll(std::ptr::null_mut(), [0.1_f32].as_ptr(), 1)
+        };
+        assert_eq!(enrolled, 0);
+        unsafe { iap_proto_engine_free(std::ptr::null_mut()) };
+    }
+
+    #[test]
+    fn feature_dimension_is_bounded() {
+        let engine = iap_proto_engine_new(8);
+        let oversized = vec![0.25_f32; MAX_FEATURE_DIMENSION + 1];
+        let result = unsafe {
+            iap_proto_enroll(engine, oversized.as_ptr(), oversized.len())
+        };
+        assert_eq!(result, 0);
+        unsafe { iap_proto_engine_free(engine) };
+    }
+
+    #[test]
+    fn memory_capacity_is_bounded() {
+        let engine = iap_proto_engine_new(usize::MAX);
+        assert!(!engine.is_null());
+        let capacity = unsafe { (*engine).memory.max_capacity };
+        assert_eq!(capacity, MAX_MEMORY_SAMPLES);
+        unsafe { iap_proto_engine_free(engine) };
+    }
 }
