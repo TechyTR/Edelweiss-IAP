@@ -256,6 +256,8 @@ pub struct PrototypeIrisEngine {
     verify_started_ms: Option<u64>,
     cooldown_until_ms: Option<u64>,
     last_deep_capture_ms: Option<u64>,
+    stranger_confirmations: u8,
+    last_stranger_confirmation_ms: Option<u64>,
 }
 
 impl PrototypeIrisEngine {
@@ -267,6 +269,8 @@ impl PrototypeIrisEngine {
             verify_started_ms: None,
             cooldown_until_ms: None,
             last_deep_capture_ms: None,
+            stranger_confirmations: 0,
+            last_stranger_confirmation_ms: None,
         }
     }
 
@@ -297,10 +301,33 @@ impl PrototypeIrisEngine {
         let left_eval = evaluate_single_eye(input.left_eye, pol);
         let right_eval = evaluate_single_eye(input.right_eye, pol);
 
-        let any_stranger = matches!(left_eval.map(|e| e.decision), Some(MatchDecision::Stranger))
-            || matches!(right_eval.map(|e| e.decision), Some(MatchDecision::Stranger));
-        let any_user = matches!(left_eval.map(|e| e.decision), Some(MatchDecision::User))
-            || matches!(right_eval.map(|e| e.decision), Some(MatchDecision::User));
+        let left_stranger = matches!(left_eval.map(|e| e.decision), Some(MatchDecision::Stranger));
+        let right_stranger = matches!(right_eval.map(|e| e.decision), Some(MatchDecision::Stranger));
+        let stranger_candidate = (left_stranger && right_stranger)
+            || (left_stranger && input.right_eye.is_none())
+            || (right_stranger && input.left_eye.is_none());
+
+        // A low score from one frame is not enough to raise a stranger alert.
+        // Require three consecutive candidate frames within a short window.
+        if stranger_candidate {
+            let within_window = self.last_stranger_confirmation_ms
+                .map(|last| now.saturating_sub(last) <= 500)
+                .unwrap_or(false);
+            self.stranger_confirmations = if within_window {
+                self.stranger_confirmations.saturating_add(1)
+            } else {
+                1
+            };
+            self.last_stranger_confirmation_ms = Some(now);
+        } else {
+            self.stranger_confirmations = 0;
+            self.last_stranger_confirmation_ms = None;
+        }
+        let confirmed_stranger = self.stranger_confirmations >= 3;
+        let single_eye_stranger = confirmed_stranger
+            && (input.left_eye.is_some() ^ input.right_eye.is_some());
+        let both_eyes_user = matches!(left_eval.map(|e| e.decision), Some(MatchDecision::User))
+            && matches!(right_eval.map(|e| e.decision), Some(MatchDecision::User));
 
         let deep_analysis_enabled = input.environment == EnvironmentContext::Home
             && input.face_count > 0
@@ -311,10 +338,10 @@ impl PrototypeIrisEngine {
                 self.state = PowerState::Cooldown;
                 return PrototypeFrameOutput {
                     state: PowerState::Cooldown,
-                    overall_decision: if any_stranger { MatchDecision::Stranger } else { MatchDecision::Unknown },
+                    overall_decision: if confirmed_stranger { MatchDecision::Stranger } else { MatchDecision::Unknown },
                     left_eye_eval: left_eval,
                     right_eye_eval: right_eval,
-                    single_eye_stranger_alert: any_stranger,
+                    single_eye_stranger_alert: single_eye_stranger,
                     deep_analysis_enabled,
                     memory_samples: self.memory.len(),
                     next_poll_interval_ms: pol.base_poll_ms,
@@ -327,6 +354,8 @@ impl PrototypeIrisEngine {
         if input.face_count == 0 {
             self.last_face_ms = None;
             self.verify_started_ms = None;
+            self.stranger_confirmations = 0;
+            self.last_stranger_confirmation_ms = None;
             self.state = PowerState::Idle;
             return PrototypeFrameOutput {
                 state: PowerState::Idle,
@@ -342,8 +371,7 @@ impl PrototypeIrisEngine {
 
         self.last_face_ms = Some(now);
 
-        // Single eye stranger immediately triggers STRANGER and alert.
-        if any_stranger {
+        if confirmed_stranger {
             self.verify_started_ms = None;
             self.cooldown_until_ms = Some(now.saturating_add(pol.cooldown_duration_ms));
             self.state = PowerState::Cooldown;
@@ -352,14 +380,14 @@ impl PrototypeIrisEngine {
                 overall_decision: MatchDecision::Stranger,
                 left_eye_eval: left_eval,
                 right_eye_eval: right_eval,
-                single_eye_stranger_alert: true,
+                single_eye_stranger_alert: single_eye_stranger,
                 deep_analysis_enabled,
                 memory_samples: self.memory.len(),
                 next_poll_interval_ms: pol.verify_poll_ms,
             };
         }
 
-        if any_user {
+        if both_eyes_user {
             self.verify_started_ms = None;
             self.cooldown_until_ms = Some(now.saturating_add(pol.cooldown_duration_ms));
             self.state = if deep_analysis_enabled {
@@ -425,6 +453,74 @@ impl PrototypeIrisEngine {
             memory_samples: self.memory.len(),
             next_poll_interval_ms: pol.verify_poll_ms,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn eye(similarity: f32) -> EyeObservation {
+        EyeObservation {
+            x: 0.5,
+            y: 0.5,
+            width: 0.1,
+            height: 0.1,
+            quality: 0.9,
+            similarity: Some(similarity),
+        }
+    }
+
+    fn frame(elapsed_ms: u64, left_eye: Option<EyeObservation>, right_eye: Option<EyeObservation>) -> PrototypeFrameInput {
+        PrototypeFrameInput {
+            elapsed_ms,
+            face_count: 1,
+            environment: EnvironmentContext::Home,
+            left_eye,
+            right_eye,
+        }
+    }
+
+    #[test]
+    fn one_low_similarity_frame_remains_unknown() {
+        let mut engine = PrototypeIrisEngine::default();
+        let output = engine.step(frame(100, Some(eye(0.2)), None));
+        assert_eq!(output.overall_decision, MatchDecision::Unknown);
+        assert!(!output.single_eye_stranger_alert);
+    }
+
+    #[test]
+    fn single_eye_stranger_requires_three_consistent_frames() {
+        let mut engine = PrototypeIrisEngine::default();
+        for t in [100, 200] {
+            let output = engine.step(frame(t, Some(eye(0.2)), None));
+            assert_eq!(output.overall_decision, MatchDecision::Unknown);
+            assert!(!output.single_eye_stranger_alert);
+        }
+
+        let output = engine.step(frame(300, Some(eye(0.2)), None));
+        assert_eq!(output.overall_decision, MatchDecision::Stranger);
+        assert!(output.single_eye_stranger_alert);
+    }
+
+    #[test]
+    fn user_requires_both_eyes_to_match() {
+        let mut engine = PrototypeIrisEngine::default();
+        let one_eye = engine.step(frame(100, Some(eye(0.95)), None));
+        assert_eq!(one_eye.overall_decision, MatchDecision::Unknown);
+
+        let both_eyes = engine.step(frame(200, Some(eye(0.95)), Some(eye(0.94))));
+        assert_eq!(both_eyes.overall_decision, MatchDecision::User);
+    }
+
+    #[test]
+    fn confirmation_resets_when_frames_are_too_far_apart() {
+        let mut engine = PrototypeIrisEngine::default();
+        engine.step(frame(100, Some(eye(0.2)), None));
+        engine.step(frame(200, Some(eye(0.2)), None));
+        let delayed = engine.step(frame(900, Some(eye(0.2)), None));
+        assert_eq!(delayed.overall_decision, MatchDecision::Unknown);
+        assert!(!delayed.single_eye_stranger_alert);
     }
 }
 
