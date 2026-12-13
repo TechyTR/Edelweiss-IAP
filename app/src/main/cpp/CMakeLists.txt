@@ -8,6 +8,10 @@ option(IAP_BUILD_QT_APP "Build Qt6/QML desktop or Android Qt target" OFF)
 
 # 1. Core JNI Vision library (always built for Android NDK)
 add_library(iap_vision SHARED iap_vision.cpp)
+target_include_directories(iap_vision PUBLIC
+    ${CMAKE_CURRENT_SOURCE_DIR}/include
+    ${CMAKE_CURRENT_SOURCE_DIR}/../../../../native/identity-core/include
+)
 target_compile_options(iap_vision PRIVATE -O3 -ffunction-sections -fdata-sections)
 
 find_library(log-lib log)
