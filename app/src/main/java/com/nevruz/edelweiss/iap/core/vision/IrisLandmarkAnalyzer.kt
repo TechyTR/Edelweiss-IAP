@@ -12,6 +12,7 @@ import com.google.mediapipe.tasks.core.BaseOptions
 import com.google.mediapipe.tasks.vision.core.RunningMode
 import com.google.mediapipe.tasks.vision.facelandmarker.FaceLandmarker
 import kotlin.math.hypot
+import kotlin.math.sqrt
 
 data class IrisEyePoint(
     val x: Float,
@@ -27,12 +28,18 @@ data class IrisFrameResult(
     val frameHeight: Int,
     val averageLuma: Int,
     val lumaQualityScore: Float,
-    val singleEyeMode: Boolean = false
+    val singleEyeMode: Boolean = false,
+    val lumaStdDev: Float = 0f
+)
+
+private data class LumaStats(
+    val mean: Int,
+    val standardDeviation: Float
 )
 
 /**
- * Safe first-stage detector: MediaPipe face/iris landmarks only.
- * It deliberately does not call native JNI code or claim identity recognition.
+ * First-stage detector: MediaPipe face/iris landmarks plus measured frame
+ * luminance statistics. It deliberately does not claim identity recognition.
  */
 class IrisLandmarkAnalyzer(
     context: Context,
@@ -100,12 +107,9 @@ class IrisLandmarkAnalyzer(
                 } else {
                     emptyList()
                 }
-                val luma = averageLuma(imageProxy)
-                val quality = when {
-                    luma < 35 || luma > 245 -> 0.15f
-                    luma < 55 || luma > 225 -> 0.45f
-                    else -> 0.75f
-                }
+                val luma = measureLuma(imageProxy)
+                // A whole-frame contrast indicator, not a biometric-quality score.
+                val contrastScore = (luma.standardDeviation / 48f).coerceIn(0f, 1f)
                 minPollIntervalMs = if (face == null) 300L else if (eyes.isEmpty()) 160L else 100L
                 if (!closed) {
                     onResult(
@@ -114,9 +118,10 @@ class IrisLandmarkAnalyzer(
                             faceCount = faces.size,
                             frameWidth = bitmap.width,
                             frameHeight = bitmap.height,
-                            averageLuma = luma,
-                            lumaQualityScore = quality,
-                            singleEyeMode = eyes.size == 1
+                            averageLuma = luma.mean,
+                            lumaQualityScore = contrastScore,
+                            singleEyeMode = eyes.size == 1,
+                            lumaStdDev = luma.standardDeviation
                         )
                     )
                 }
@@ -152,20 +157,34 @@ class IrisLandmarkAnalyzer(
         return IrisEyePoint(center.x(), center.y(), diameter)
     }
 
-    private fun averageLuma(proxy: ImageProxy): Int {
+    /**
+     * Samples the Y plane while the ImageProxy is still open. The standard
+     * deviation is a coarse scene-contrast estimate and must not be treated
+     * as iris texture quality.
+     */
+    private fun measureLuma(proxy: ImageProxy): LumaStats {
         val plane = proxy.planes[0]
         val buffer = plane.buffer.duplicate()
-        var total = 0L
-        var samples = 0
-        val stepY = maxOf(1, proxy.height / 24)
-        val stepX = maxOf(1, proxy.width / 24)
+        val stepY = maxOf(1, proxy.height / 32)
+        val stepX = maxOf(1, proxy.width / 32)
+        var sum = 0.0
+        var sumSquares = 0.0
+        var count = 0
+
         for (y in 0 until proxy.height step stepY) {
+            val row = y * plane.rowStride
             for (x in 0 until proxy.width step stepX) {
-                total += buffer.get(y * plane.rowStride + x * plane.pixelStride).toInt() and 0xFF
-                samples++
+                val value = (buffer.get(row + x * plane.pixelStride).toInt() and 0xFF).toDouble()
+                sum += value
+                sumSquares += value * value
+                count++
             }
         }
-        return if (samples == 0) 0 else (total / samples).toInt()
+
+        if (count == 0) return LumaStats(0, 0f)
+        val mean = sum / count
+        val variance = (sumSquares / count - mean * mean).coerceAtLeast(0.0)
+        return LumaStats(mean.toInt(), sqrt(variance).toFloat())
     }
 
     fun close() {
