@@ -8,6 +8,7 @@ import androidx.camera.view.PreviewView
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
@@ -29,6 +30,8 @@ fun FrontCameraPreview(
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
+    val currentOnIrisFrame by rememberUpdatedState(onIrisFrame)
+    val currentOnCameraError by rememberUpdatedState(onCameraError)
     val previewView = remember {
         PreviewView(context).apply {
             implementationMode = PreviewView.ImplementationMode.COMPATIBLE
@@ -61,8 +64,8 @@ fun FrontCameraPreview(
                 // MediaPipe model is supplied and checksum-verified by CI.
                 val landmarkAnalyzer = IrisLandmarkAnalyzer(
                     context = context,
-                    onResult = { result -> onIrisFrame(result) },
-                    onError = { error -> onCameraError(error) }
+                    onResult = { result -> currentOnIrisFrame(result) },
+                    onError = { error -> currentOnCameraError(error) }
                 )
                 analysis.setAnalyzer(analysisExecutor, landmarkAnalyzer)
 
@@ -80,7 +83,7 @@ fun FrontCameraPreview(
             } catch (error: Exception) {
                 analysisUseCase?.clearAnalyzer()
                 analyzer?.close()
-                onCameraError(error)
+                currentOnCameraError(error)
             }
         }, ContextCompat.getMainExecutor(context))
 
