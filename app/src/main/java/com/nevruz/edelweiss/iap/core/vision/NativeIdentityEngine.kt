@@ -218,16 +218,19 @@ class NativeIdentityEngine(
                     left = leftFeature.copyOf(),
                     right = rightFeature.copyOf()
                 )
+                val previousPairs = learnedPairs.toList()
                 learnedPairs += pair
+                val exceededCapacity = learnedPairs.size > MAX_LEARNED_PAIRS
                 while (learnedPairs.size > MAX_LEARNED_PAIRS) learnedPairs.removeAt(0)
-                val saved = runCatching { persistMemory() }.isSuccess
+                val rebuilt = !exceededCapacity || rebuildEyeMemories()
+                val saved = rebuilt && runCatching { persistMemory() }.isSuccess
                 if (saved) {
                     learned = true
                     learningElapsedMs = now
                 } else {
-                    learnedPairs.removeAll { it.runtimeTimestampMs == now }
-                    NativeBridge.identityEngineRemoveLearned(leftHandle, now)
-                    NativeBridge.identityEngineRemoveLearned(rightHandle, now)
+                    learnedPairs.clear()
+                    learnedPairs.addAll(previousPairs)
+                    rebuildEyeMemories()
                 }
             } else {
                 // Never leave a one-sided sample behind if the paired update failed.
