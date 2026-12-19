@@ -17,7 +17,7 @@ data class IdentityEvaluation(
 )
 
 /**
- * Keeps independent, session-only memory for the image-left and image-right eye.
+ * Keeps independent, persistent encrypted memory for the image-left and image-right eye.
  * Enrollment is explicit and uses multiple quality-qualified paired samples.
  * The current RGB descriptor is experimental, not a validated iris biometric.
  */
@@ -60,16 +60,21 @@ class NativeIdentityEngine(
     }
 
     /**
-     * Adds a paired sample only when both separate eye regions pass quality
-     * checks. Sampling is rate-limited to avoid filling the set with adjacent
-     * near-identical frames.
+     * Adds a paired sample only when both eye ROIs and the face landmark
+     * anchor are sufficiently detailed. Poor frames are skipped; collection
+     * remains active so later, clearer frames can complete enrollment.
      */
     @Synchronized
-    fun collectEnrollmentFrame(left: IrisEyePoint?, right: IrisEyePoint?): Int {
-        if (!isCollectingEnrollment || left == null || right == null) return enrollmentSampleCount
+    fun collectEnrollmentFrame(frame: IrisFrameResult): Int {
+        if (!isCollectingEnrollment || frame.faceCount != 1 || frame.faceSupport == null) {
+            return enrollmentSampleCount
+        }
+        val left = frame.eyes.firstOrNull { it.side == 0 } ?: return enrollmentSampleCount
+        val right = frame.eyes.firstOrNull { it.side == 1 } ?: return enrollmentSampleCount
+        if (!IrisCaptureQualityEvaluator.isEyeUsable(left) ||
+            !IrisCaptureQualityEvaluator.isEyeUsable(right)
+        ) return enrollmentSampleCount
         if (left.rgbFeature == null || right.rgbFeature == null) return enrollmentSampleCount
-        if (left.qualityScore < ENROLLMENT_QUALITY_MIN ||
-            right.qualityScore < ENROLLMENT_QUALITY_MIN) return enrollmentSampleCount
 
         val now = SystemClock.elapsedRealtime()
         if (lastEnrollmentSampleAt != 0L && now - lastEnrollmentSampleAt < ENROLLMENT_SAMPLE_INTERVAL_MS) {
@@ -382,9 +387,8 @@ class NativeIdentityEngine(
 
         private const val STATE_IDLE = 0
         private const val REQUIRED_ENROLLMENT_SAMPLES = 10
-        private const val ENROLLMENT_SAMPLE_INTERVAL_MS = 120L
-        private const val ENROLLMENT_QUALITY_MIN = 0.30f
-        private const val LEARNING_QUALITY_MIN = 0.42f
+        private const val ENROLLMENT_SAMPLE_INTERVAL_MS = 450L
+                private const val LEARNING_QUALITY_MIN = 0.42f
         private const val MIN_ENROLLMENT_STABILITY = 0.70f
         private const val MAX_LEARNED_PAIRS = 31
         private const val FACE_CONTINUITY_WINDOW_MS = 2_000L
