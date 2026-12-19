@@ -303,9 +303,9 @@ impl PrototypeIrisEngine {
 
         let left_stranger = matches!(left_eval.map(|e| e.decision), Some(MatchDecision::Stranger));
         let right_stranger = matches!(right_eval.map(|e| e.decision), Some(MatchDecision::Stranger));
-        let stranger_candidate = (left_stranger && right_stranger)
-            || (left_stranger && input.right_eye.is_none())
-            || (right_stranger && input.left_eye.is_none());
+        // Identity is a paired-eye decision: one visible eye can never
+        // establish STRANGER by itself.
+        let stranger_candidate = left_stranger && right_stranger;
 
         // A low score from one frame is not enough to raise a stranger alert.
         // Require three consecutive candidate frames within a short window.
@@ -324,8 +324,7 @@ impl PrototypeIrisEngine {
             self.last_stranger_confirmation_ms = None;
         }
         let confirmed_stranger = self.stranger_confirmations >= 3;
-        let single_eye_stranger = confirmed_stranger
-            && (input.left_eye.is_some() ^ input.right_eye.is_some());
+        let single_eye_stranger = false;
         let both_eyes_user = matches!(left_eval.map(|e| e.decision), Some(MatchDecision::User))
             && matches!(right_eval.map(|e| e.decision), Some(MatchDecision::User));
 
@@ -491,17 +490,25 @@ mod tests {
     }
 
     #[test]
-    fn single_eye_stranger_requires_three_consistent_frames() {
+    fn one_eye_alone_never_establishes_stranger() {
         let mut engine = PrototypeIrisEngine::default();
-        for t in [100, 200] {
+        for t in [100, 200, 300, 400] {
             let output = engine.step(frame(t, Some(eye(0.2)), None));
             assert_eq!(output.overall_decision, MatchDecision::Unknown);
             assert!(!output.single_eye_stranger_alert);
         }
+    }
 
-        let output = engine.step(frame(300, Some(eye(0.2)), None));
+    #[test]
+    fn both_eyes_must_independently_confirm_stranger() {
+        let mut engine = PrototypeIrisEngine::default();
+        for t in [100, 200] {
+            let output = engine.step(frame(t, Some(eye(0.2)), Some(eye(0.3))));
+            assert_eq!(output.overall_decision, MatchDecision::Unknown);
+        }
+        let output = engine.step(frame(300, Some(eye(0.2)), Some(eye(0.3))));
         assert_eq!(output.overall_decision, MatchDecision::Stranger);
-        assert!(output.single_eye_stranger_alert);
+        assert!(!output.single_eye_stranger_alert);
     }
 
     #[test]
