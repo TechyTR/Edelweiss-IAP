@@ -131,6 +131,18 @@ pub unsafe extern "C" fn iap_proto_learn_sample(
 }
 
 #[no_mangle]
+pub unsafe extern "C" fn iap_proto_remove_learned_sample(
+    ptr: *mut PrototypeIrisEngine,
+    elapsed_ms: u64,
+) -> u8 {
+    if ptr.is_null() {
+        return 0;
+    }
+    let engine = &mut *ptr;
+    if engine.memory.remove_sample_by_timestamp(elapsed_ms) { 1 } else { 0 }
+}
+
+#[no_mangle]
 pub unsafe extern "C" fn iap_proto_similarity(
     ptr: *const PrototypeIrisEngine,
     vec_ptr: *const f32,
