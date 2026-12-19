@@ -155,6 +155,7 @@ fn evaluate_single_eye(obs: Option<EyeObservation>, pol: EnvironmentPolicy) -> O
 pub struct ContinualIrisMemory {
     pub max_capacity: usize,
     pub samples: Vec<Vec<f32>>,
+    pub sample_timestamps_ms: Vec<Option<u64>>,
     pub prototype: Vec<f32>,
 }
 
@@ -169,6 +170,7 @@ impl ContinualIrisMemory {
         Self {
             max_capacity: max_capacity.max(4),
             samples: Vec::new(),
+            sample_timestamps_ms: Vec::new(),
             prototype: Vec::new(),
         }
     }
@@ -182,6 +184,16 @@ impl ContinualIrisMemory {
     }
 
     pub fn seed_or_observe(&mut self, vector: &[f32], quality: f32, min_quality: f32) -> bool {
+        self.seed_or_observe_at(vector, quality, min_quality, None)
+    }
+
+    pub fn seed_or_observe_at(
+        &mut self,
+        vector: &[f32],
+        quality: f32,
+        min_quality: f32,
+        timestamp_ms: Option<u64>,
+    ) -> bool {
         if vector.is_empty() || !quality.is_finite() || quality < min_quality {
             return false;
         }
@@ -194,8 +206,22 @@ impl ContinualIrisMemory {
 
         if self.samples.len() >= self.max_capacity {
             self.samples.remove(0);
+            self.sample_timestamps_ms.remove(0);
         }
         self.samples.push(vector.to_vec());
+        self.sample_timestamps_ms.push(timestamp_ms);
+        self.recompute_prototype();
+        true
+    }
+
+    pub fn remove_sample_by_timestamp(&mut self, timestamp_ms: u64) -> bool {
+        let Some(index) = self.sample_timestamps_ms.iter().position(
+            |timestamp| *timestamp == Some(timestamp_ms)
+        ) else {
+            return false;
+        };
+        self.samples.remove(index);
+        self.sample_timestamps_ms.remove(index);
         self.recompute_prototype();
         true
     }
@@ -287,7 +313,7 @@ impl PrototypeIrisEngine {
         if !should_collect {
             return false;
         }
-        if self.memory.seed_or_observe(vector, quality, pol.min_eye_quality) {
+        if self.memory.seed_or_observe_at(vector, quality, pol.min_eye_quality, Some(elapsed_ms)) {
             self.last_deep_capture_ms = Some(elapsed_ms);
             true
         } else {
