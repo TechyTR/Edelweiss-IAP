@@ -3,11 +3,12 @@ package com.nevruz.edelweiss.iap.core.vision
 import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
-import android.util.Base64
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 import java.security.KeyStore
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
@@ -141,13 +142,16 @@ class IdentityMemoryStore(context: Context) {
             output.write(ciphertext)
             output.fd.sync()
         }
-        if (dataFile.exists() && !dataFile.delete()) {
+        try {
+            Files.move(
+                tempFile.toPath(),
+                dataFile.toPath(),
+                StandardCopyOption.REPLACE_EXISTING,
+                StandardCopyOption.ATOMIC_MOVE
+            )
+        } catch (error: Exception) {
             tempFile.delete()
-            throw IllegalStateException("Could not replace encrypted identity memory")
-        }
-        if (!tempFile.renameTo(dataFile)) {
-            tempFile.delete()
-            throw IllegalStateException("Could not commit encrypted identity memory")
+            throw IllegalStateException("Could not atomically commit encrypted identity memory", error)
         }
     }
 
@@ -200,7 +204,7 @@ class IdentityMemoryStore(context: Context) {
         private const val TAG_BITS = 128
         private const val FORMAT_VERSION = 1
         private const val MAX_FEATURE_DIMENSION = 512
-        private const val MAX_LEARNED_PAIRS = 32
+        private const val MAX_LEARNED_PAIRS = 31
         private const val MAX_AGE_MS = 30L * 24L * 60L * 60L * 1000L
         private const val FUTURE_CLOCK_TOLERANCE_MS = 5L * 60L * 1000L
     }
