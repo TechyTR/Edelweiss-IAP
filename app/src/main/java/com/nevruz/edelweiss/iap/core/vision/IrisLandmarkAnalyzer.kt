@@ -101,8 +101,8 @@ class IrisLandmarkAnalyzer(
                 val face = faces.firstOrNull()
                 val eyes = if (face != null && face.size >= 478) {
                     listOfNotNull(
-                        irisPoint(face, 468, 469, 471, bitmap.width, bitmap.height),
-                        irisPoint(face, 473, 474, 476, bitmap.width, bitmap.height)
+                        irisPoint(face, 468, 469, 471, bitmap.width, bitmap.height, bitmap),
+                        irisPoint(face, 473, 474, 476, bitmap.width, bitmap.height, bitmap)
                     )
                 } else {
                     emptyList()
@@ -142,7 +142,8 @@ class IrisLandmarkAnalyzer(
         edgeAIndex: Int,
         edgeBIndex: Int,
         width: Int,
-        height: Int
+        height: Int,
+        bitmap: Bitmap
     ): IrisEyePoint? {
         val center = landmarks[centerIndex]
         val edgeA = landmarks[edgeAIndex]
