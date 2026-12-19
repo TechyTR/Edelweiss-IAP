@@ -20,7 +20,8 @@ data class DecisionLogEntry(
     val leftQuality: Float,
     val rightQuality: Float,
     val learned: Boolean,
-    val reason: String
+    val reason: String,
+    val learningElapsedMs: Long? = null
 )
 
 class DecisionLogRepository(context: Context) {
@@ -49,7 +50,9 @@ class DecisionLogRepository(context: Context) {
                 leftQuality = item.optDouble("leftQuality", 0.0).toFloat(),
                 rightQuality = item.optDouble("rightQuality", 0.0).toFloat(),
                 learned = item.optBoolean("learned"),
-                reason = item.optString("reason")
+                reason = item.optString("reason"),
+                learningElapsedMs = if (item.isNull("learningElapsedMs")) null
+                    else item.optLong("learningElapsedMs").takeIf { it > 0L }
             )
         }
         return entries.sortedByDescending { it.timestampMs }
@@ -75,6 +78,7 @@ class DecisionLogRepository(context: Context) {
                     .put("rightQuality", item.rightQuality.toDouble())
                     .put("learned", item.learned)
                     .put("reason", item.reason)
+                    .put("learningElapsedMs", item.learningElapsedMs ?: JSONObject.NULL)
             )
         }
         preferences.edit().putString(KEY_ENTRIES, array.toString()).apply()
