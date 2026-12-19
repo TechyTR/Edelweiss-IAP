@@ -118,8 +118,8 @@ class NativeIdentityEngine : AutoCloseable {
             DECISION_UNKNOWN, DECISION_UNKNOWN, DECISION_UNKNOWN, STATE_IDLE, null, null, false
         )
 
-        val left = frame.eyes.getOrNull(0)
-        val right = frame.eyes.getOrNull(1)
+        val left = frame.eyes.firstOrNull { it.side == 0 }
+        val right = frame.eyes.firstOrNull { it.side == 1 }
         val leftFeature = left?.rgbFeature
         val rightFeature = right?.rgbFeature
 
