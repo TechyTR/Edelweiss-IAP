@@ -37,6 +37,7 @@ import com.nevruz.edelweiss.iap.core.vision.IrisFrameResult
 import com.nevruz.edelweiss.iap.core.vision.NativeIdentityEngine
 import com.nevruz.edelweiss.iap.core.vision.DecisionLogEntry
 import com.nevruz.edelweiss.iap.core.vision.DecisionLogRepository
+import com.nevruz.edelweiss.iap.core.vision.IdentityMemoryStore
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -96,7 +97,9 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent {
-            val identityEngine = remember { NativeIdentityEngine() }
+            val identityEngine = remember {
+                NativeIdentityEngine(IdentityMemoryStore(this@MainActivity))
+            }
             val decisionLog = remember { DecisionLogRepository(this@MainActivity) }
             var logRevision by remember { mutableIntStateOf(0) }
             var page by remember { mutableStateOf(IapPage.HOME) }
