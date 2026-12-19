@@ -11,17 +11,26 @@ import com.google.mediapipe.tasks.components.containers.NormalizedLandmark
 import com.google.mediapipe.tasks.core.BaseOptions
 import com.google.mediapipe.tasks.vision.core.RunningMode
 import com.google.mediapipe.tasks.vision.facelandmarker.FaceLandmarker
+import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.math.sqrt
+import kotlin.math.roundToInt
 
 data class IrisEyePoint(
     val x: Float,
     val y: Float,
     val diameterPx: Float,
-    val rgbFeature: FloatArray? = null
+    val rgbFeature: FloatArray? = null,
+    val qualityScore: Float = 0f,
+    val meanLuma: Int = 0,
+    val contrastStdDev: Float = 0f,
+    val sharpnessScore: Float = 0f,
+    val clippedFraction: Float = 0f
 )
 
 data class IrisFrameResult(
+    // Sorted by image X coordinate: eyes[0] is image-left, eyes[1] image-right.
+    // Each side keeps its own descriptor and image-quality measurements.
     val eyes: List<IrisEyePoint>,
     val faceCount: Int,
     val frameWidth: Int,
@@ -32,14 +41,20 @@ data class IrisFrameResult(
     val lumaStdDev: Float = 0f
 )
 
-private data class LumaStats(
-    val mean: Int,
-    val standardDeviation: Float
+private data class LumaStats(val mean: Int, val standardDeviation: Float)
+private data class EyeRegionStats(
+    val quality: Float,
+    val meanLuma: Int,
+    val contrastStdDev: Float,
+    val sharpnessScore: Float,
+    val clippedFraction: Float
 )
 
 /**
- * First-stage detector: MediaPipe face/iris landmarks plus measured frame
- * luminance statistics. It deliberately does not claim identity recognition.
+ * MediaPipe FaceLandmarker is used as the eye/iris landmark anchor. Its model
+ * still performs a face-landmark pass; only the two iris centers and nearby
+ * eye regions are consumed by IAP. The actual per-eye quality/features are
+ * calculated separately from small eye-centered image crops.
  */
 class IrisLandmarkAnalyzer(
     context: Context,
@@ -101,16 +116,17 @@ class IrisLandmarkAnalyzer(
                 val face = faces.firstOrNull()
                 val eyes = if (face != null && face.size >= 478) {
                     listOfNotNull(
-                        irisPoint(face, 468, 469, 471, bitmap.width, bitmap.height, bitmap),
-                        irisPoint(face, 473, 474, 476, bitmap.width, bitmap.height, bitmap)
-                    )
+                        irisPoint(face, 468, 469, 471, bitmap),
+                        irisPoint(face, 473, 474, 476, bitmap)
+                    ).sortedBy { it.x }
                 } else {
                     emptyList()
                 }
+
                 val luma = measureLuma(imageProxy)
-                // A whole-frame contrast indicator, not a biometric-quality score.
-                val contrastScore = (luma.standardDeviation / 48f).coerceIn(0f, 1f)
+                val eyeQuality = if (eyes.isEmpty()) 0f else eyes.map { it.qualityScore }.average().toFloat()
                 minPollIntervalMs = if (face == null) 300L else if (eyes.isEmpty()) 160L else 100L
+
                 if (!closed) {
                     onResult(
                         IrisFrameResult(
@@ -119,7 +135,7 @@ class IrisLandmarkAnalyzer(
                             frameWidth = bitmap.width,
                             frameHeight = bitmap.height,
                             averageLuma = luma.mean,
-                            lumaQualityScore = contrastScore,
+                            lumaQualityScore = eyeQuality,
                             singleEyeMode = eyes.size == 1,
                             lumaStdDev = luma.standardDeviation
                         )
@@ -141,31 +157,124 @@ class IrisLandmarkAnalyzer(
         centerIndex: Int,
         edgeAIndex: Int,
         edgeBIndex: Int,
-        width: Int,
-        height: Int,
         bitmap: Bitmap
     ): IrisEyePoint? {
         val center = landmarks[centerIndex]
         val edgeA = landmarks[edgeAIndex]
         val edgeB = landmarks[edgeBIndex]
         val diameter = hypot(
-            (edgeA.x() - edgeB.x()) * width,
-            (edgeA.y() - edgeB.y()) * height
+            (edgeA.x() - edgeB.x()) * bitmap.width,
+            (edgeA.y() - edgeB.y()) * bitmap.height
         )
         if (!center.x().isFinite() || !center.y().isFinite() ||
             !diameter.isFinite() || diameter < 4f
         ) return null
+
+        val region = measureEyeRegion(bitmap, center.x(), center.y(), diameter)
         val feature = NativeBridge.extractRgbIrisFeatureFromBitmap(
             bitmap, center.x(), center.y(), diameter
         )
-        return IrisEyePoint(center.x(), center.y(), diameter, feature)
+        return IrisEyePoint(
+            x = center.x(),
+            y = center.y(),
+            diameterPx = diameter,
+            rgbFeature = feature,
+            qualityScore = region.quality,
+            meanLuma = region.meanLuma,
+            contrastStdDev = region.contrastStdDev,
+            sharpnessScore = region.sharpnessScore,
+            clippedFraction = region.clippedFraction
+        )
     }
 
     /**
-     * Samples the Y plane while the ImageProxy is still open. The standard
-     * deviation is a coarse scene-contrast estimate and must not be treated
-     * as iris texture quality.
+     * Measures only the eye-centered ROI (approximately 4.4 iris diameters wide
+     * and 2.8 high): exposure, local contrast, Laplacian sharpness and clipping.
+     * This replaces the old whole-frame standard-deviation-as-quality shortcut.
      */
+    private fun measureEyeRegion(bitmap: Bitmap, normX: Float, normY: Float, diameter: Float): EyeRegionStats {
+        val cx = normX * bitmap.width
+        val cy = normY * bitmap.height
+        val halfWidth = maxOf(8f, diameter * 2.2f)
+        val halfHeight = maxOf(6f, diameter * 1.4f)
+        val expectedArea = (halfWidth * 2f) * (halfHeight * 2f)
+
+        val x0 = (cx - halfWidth).roundToInt().coerceIn(0, bitmap.width - 1)
+        val x1 = (cx + halfWidth).roundToInt().coerceIn(x0 + 1, bitmap.width)
+        val y0 = (cy - halfHeight).roundToInt().coerceIn(0, bitmap.height - 1)
+        val y1 = (cy + halfHeight).roundToInt().coerceIn(y0 + 1, bitmap.height)
+        val width = x1 - x0
+        val height = y1 - y0
+
+        val gray = IntArray(width * height)
+        var sum = 0.0
+        var sumSq = 0.0
+        var clipped = 0
+        var index = 0
+        for (y in y0 until y1) {
+            for (x in x0 until x1) {
+                val pixel = bitmap.getPixel(x, y)
+                val value = (
+                    0.299 * android.graphics.Color.red(pixel) +
+                    0.587 * android.graphics.Color.green(pixel) +
+                    0.114 * android.graphics.Color.blue(pixel)
+                ).roundToInt().coerceIn(0, 255)
+                gray[index++] = value
+                sum += value
+                sumSq += value.toDouble() * value
+                if (value <= 10 || value >= 245) clipped++
+            }
+        }
+
+        val count = gray.size.coerceAtLeast(1)
+        val mean = sum / count
+        val variance = (sumSq / count - mean * mean).coerceAtLeast(0.0)
+        val contrast = sqrt(variance)
+        var lapSum = 0.0
+        var lapSumSq = 0.0
+        var lapCount = 0
+        if (width >= 3 && height >= 3) {
+            for (y in 1 until height - 1) {
+                for (x in 1 until width - 1) {
+                    val i = y * width + x
+                    val lap = (4 * gray[i] - gray[i - 1] - gray[i + 1] -
+                        gray[i - width] - gray[i + width]).toDouble()
+                    lapSum += lap
+                    lapSumSq += lap * lap
+                    lapCount++
+                }
+            }
+        }
+        val lapMean = if (lapCount == 0) 0.0 else lapSum / lapCount
+        val lapVariance = if (lapCount == 0) 0.0 else
+            (lapSumSq / lapCount - lapMean * lapMean).coerceAtLeast(0.0)
+
+        val exposureScore = when {
+            mean < 35.0 -> (mean / 35.0).coerceIn(0.0, 1.0)
+            mean > 235.0 -> ((255.0 - mean) / 20.0).coerceIn(0.0, 1.0)
+            else -> 1.0
+        }
+        val contrastScore = (contrast / 48.0).coerceIn(0.0, 1.0)
+        val sharpnessScore = (sqrt(lapVariance) / 24.0).coerceIn(0.0, 1.0)
+        val clippingScore = (1.0 - clipped.toDouble() / count).coerceIn(0.0, 1.0)
+        val coverageScore = (width.toDouble() * height / expectedArea).coerceIn(0.0, 1.0)
+        val quality = (
+            exposureScore * 0.25 +
+            contrastScore * 0.20 +
+            sharpnessScore * 0.40 +
+            clippingScore * 0.10 +
+            coverageScore * 0.05
+        ).coerceIn(0.0, 1.0)
+
+        return EyeRegionStats(
+            quality = quality.toFloat(),
+            meanLuma = mean.roundToInt(),
+            contrastStdDev = contrast.toFloat(),
+            sharpnessScore = sharpnessScore.toFloat(),
+            clippedFraction = (clipped.toFloat() / count)
+        )
+    }
+
     private fun measureLuma(proxy: ImageProxy): LumaStats {
         val plane = proxy.planes[0]
         val buffer = plane.buffer.duplicate()
@@ -184,7 +293,6 @@ class IrisLandmarkAnalyzer(
                 count++
             }
         }
-
         if (count == 0) return LumaStats(0, 0f)
         val mean = sum / count
         val variance = (sumSquares / count - mean * mean).coerceAtLeast(0.0)
