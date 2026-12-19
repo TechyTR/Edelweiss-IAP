@@ -101,6 +101,7 @@ class DecisionLogRepository(context: Context) {
                     .put("rightQuality", item.rightQuality.toDouble())
                     .put("learned", item.learned)
                     .put("reason", item.reason)
+                    .put("learningElapsedMs", item.learningElapsedMs ?: JSONObject.NULL)
             )
         }
         preferences.edit().putString(KEY_ENTRIES, array.toString()).apply()
