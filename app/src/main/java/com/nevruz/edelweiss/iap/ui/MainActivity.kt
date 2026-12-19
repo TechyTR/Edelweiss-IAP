@@ -313,12 +313,11 @@ private fun IapTestScreen(
     onBack: () -> Unit,
     onEnrollmentChanged: (Boolean) -> Unit
 ) {
+    val context = androidx.compose.ui.platform.LocalContext.current
     var cameraGranted by remember {
         mutableStateOf(
-            ContextCompat.checkSelfPermission(
-                androidx.compose.ui.platform.LocalContext.current,
-                Manifest.permission.CAMERA
-            ) == PackageManager.PERMISSION_GRANTED
+            ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) ==
+                PackageManager.PERMISSION_GRANTED
         )
     }
     var cameraError by remember { mutableStateOf<String?>(null) }
