@@ -18,13 +18,21 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import com.nevruz.edelweiss.iap.core.camera.FrontCameraPreview
+import com.nevruz.edelweiss.iap.core.vision.IrisCaptureQuality
 import com.nevruz.edelweiss.iap.core.vision.IrisCaptureQualityEvaluator
 import com.nevruz.edelweiss.iap.core.vision.IrisFrameResult
+import com.nevruz.edelweiss.iap.core.vision.NativeIdentityEngine
+import kotlin.math.sqrt
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent {
+            val identityEngine = remember { NativeIdentityEngine() }
+            DisposableEffect(identityEngine) {
+                onDispose { identityEngine.close() }
+            }
+
             MaterialTheme {
                 var cameraGranted by remember {
                     mutableStateOf(
@@ -36,6 +44,11 @@ class MainActivity : ComponentActivity() {
                 }
                 var cameraError by remember { mutableStateOf<String?>(null) }
                 var frameStatus by remember { mutableStateOf("Kamera henüz başlatılmadı.") }
+                var latestFeature by remember { mutableStateOf<FloatArray?>(null) }
+                var canEnroll by remember { mutableStateOf(false) }
+                var enrolled by remember { mutableStateOf(identityEngine.isEnrolled) }
+                var identityStatus by remember { mutableStateOf("Iris ID kaydı bekleniyor.") }
+
                 val permissionLauncher = rememberLauncherForActivityResult(
                     ActivityResultContracts.RequestPermission()
                 ) { granted ->
@@ -46,14 +59,14 @@ class MainActivity : ComponentActivity() {
                 Surface(Modifier.fillMaxSize(), color = Color(0xFF07110D)) {
                     Column(
                         Modifier.fillMaxSize().padding(20.dp),
-                        verticalArrangement = Arrangement.spacedBy(16.dp)
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         Text(
                             "Göz Algılayıcısı",
                             style = MaterialTheme.typography.headlineMedium,
                             color = Color(0xFFE8FFF1)
                         )
-                        Text("Görsel analiz prototipi", color = Color(0xFF9BB8A7))
+                        Text("Görsel analiz ve kimlik motoru prototipi", color = Color(0xFF9BB8A7))
 
                         if (cameraGranted) {
                             Box(
@@ -65,29 +78,87 @@ class MainActivity : ComponentActivity() {
                                     modifier = Modifier.fillMaxSize(),
                                     onIrisFrame = { frame: IrisFrameResult ->
                                         val quality = IrisCaptureQualityEvaluator.evaluate(frame)
-                                        val diameter = frame.eyes.maxOfOrNull { it.diameterPx }
-                                        frameStatus = buildString {
-                                            append(quality.messageTr)
-                                            append("\nYüz: ${frame.faceCount} · Göz noktası: ${frame.eyes.size}")
-                                            if (diameter != null) {
-                                                append("\nEn büyük tahmini iris çapı: ${"%.1f".format(diameter)} px")
-                                            }
-                                            append("\nOrtalama parlaklık: ${frame.averageLuma}/255")
-                                            append("\nKare kontrastı (std. sapma): ${"%.1f".format(frame.lumaStdDev)}")
-                                            append("\nKare: ${frame.frameWidth}×${frame.frameHeight}")
+                                        val feature = averageFeatureVectors(
+                                            frame.eyes.mapNotNull { it.rgbFeature }
+                                        )
+                                        val decision = if (identityEngine.isEnrolled) {
+                                            identityEngine.evaluate(
+                                                faceCount = frame.faceCount,
+                                                eyeCount = frame.eyes.size,
+                                                quality = frame.lumaQualityScore,
+                                                featureVector = feature
+                                            )
+                                        } else {
+                                            NativeIdentityEngine.DECISION_UNKNOWN
                                         }
-                                        cameraError = null
+                                        val label = when (decision) {
+                                            NativeIdentityEngine.DECISION_USER -> "USER · deneysel eşleşme"
+                                            NativeIdentityEngine.DECISION_STRANGER -> "STRANGER · deneysel eşleşme"
+                                            else -> if (identityEngine.isEnrolled) {
+                                                "UNKNOWN · güvenilir eşleşme yok"
+                                            } else {
+                                                "UNKNOWN · önce Iris ID kaydet"
+                                            }
+                                        }
+                                        val diameter = frame.eyes.maxOfOrNull { it.diameterPx }
+                                        runOnUiThread {
+                                            latestFeature = feature
+                                            canEnroll = quality == IrisCaptureQuality.READY &&
+                                                feature != null && frame.eyes.size == 2
+                                            identityStatus = label
+                                            frameStatus = buildString {
+                                                append(quality.messageTr)
+                                                append("\nYüz: ${frame.faceCount} · Göz noktası: ${frame.eyes.size}")
+                                                if (diameter != null) {
+                                                    append("\nEn büyük tahmini iris çapı: ${"%.1f".format(diameter)} px")
+                                                }
+                                                append("\nOrtalama parlaklık: ${frame.averageLuma}/255")
+                                                append("\nKare kontrastı (std. sapma): ${"%.1f".format(frame.lumaStdDev)}")
+                                                append("\nKare: ${frame.frameWidth}×${frame.frameHeight}")
+                                            }
+                                            cameraError = null
+                                        }
                                     },
                                     onCameraError = { error ->
-                                        cameraError = error.localizedMessage
-                                            ?: "Kamera veya analiz başlatılamadı."
+                                        runOnUiThread {
+                                            cameraError = error.localizedMessage
+                                                ?: "Kamera veya analiz başlatılamadı."
+                                        }
                                     }
                                 )
                             }
+
                             Text(frameStatus, color = Color(0xFFC7E8D3))
                             Text(
-                                "Bu aşama yalnızca görüntü kalitesini ve göz noktalarını ölçer; " +
-                                    "kimlik doğrulaması yapmaz.",
+                                identityStatus,
+                                color = when {
+                                    identityStatus.startsWith("USER") -> Color(0xFF8CE6A8)
+                                    identityStatus.startsWith("STRANGER") -> Color(0xFFFF9A90)
+                                    else -> Color(0xFFFFD58A)
+                                },
+                                style = MaterialTheme.typography.titleMedium
+                            )
+
+                            Button(
+                                onClick = {
+                                    val feature = latestFeature
+                                    if (feature != null && identityEngine.enroll(feature)) {
+                                        enrolled = true
+                                        identityStatus = "Iris ID kaydedildi · deneysel görsel profil"
+                                    } else {
+                                        identityStatus = "Kayıt başarısız; iki gözün de net görünmesini sağla."
+                                    }
+                                },
+                                enabled = canEnroll,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(if (enrolled) "Iris ID örneği ekle" else "Iris ID kaydet")
+                            }
+
+                            Text(
+                                "Profil şu an yalnızca uygulama oturumu boyunca bellekte tutulur. " +
+                                    "RGB tabanlı özellik tanımlayıcı deneysel olup doğrulanmış iris biyometrisi değildir; " +
+                                    "USER/STRANGER sonuçları bilimsel doğrulama tamamlanana kadar kesin kimlik kanıtı sayılmaz.",
                                 color = Color(0xFF9BB8A7),
                                 style = MaterialTheme.typography.bodySmall
                             )
@@ -102,7 +173,7 @@ class MainActivity : ComponentActivity() {
                         } else {
                             Text(
                                 "Kamera analizi yalnızca sen başlattığında çalışır. " +
-                                    "USER/STRANGER kimlik eşleştirmesi henüz etkin değildir.",
+                                    "Iris ID kaydı için kamera izni gerekir.",
                                 color = Color(0xFFC7E8D3),
                                 style = MaterialTheme.typography.bodyLarge
                             )
@@ -120,4 +191,21 @@ class MainActivity : ComponentActivity() {
             }
         }
     }
+}
+
+private fun averageFeatureVectors(vectors: List<FloatArray>): FloatArray? {
+    if (vectors.isEmpty()) return null
+    val dimension = vectors.first().size
+    if (dimension == 0 || vectors.any { it.size != dimension }) return null
+
+    val result = FloatArray(dimension)
+    for (vector in vectors) {
+        for (index in vector.indices) result[index] += vector[index] / vectors.size
+    }
+    var normSquared = 0.0
+    for (value in result) normSquared += value.toDouble() * value.toDouble()
+    if (normSquared <= 1e-12) return null
+    val inverseNorm = (1.0 / sqrt(normSquared)).toFloat()
+    for (index in result.indices) result[index] *= inverseNorm
+    return result
 }
