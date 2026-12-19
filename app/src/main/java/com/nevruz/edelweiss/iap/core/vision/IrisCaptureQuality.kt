@@ -14,10 +14,10 @@ enum class IrisCaptureQuality(val messageTr: String) {
 }
 
 object IrisCaptureQualityEvaluator {
-    private const val MIN_IRIS_DIAMETER_PX = 8f
-    private const val MIN_REGION_QUALITY = 0.24f
-    private const val MIN_CONTRAST = 6f
-    private const val MIN_SHARPNESS = 0.08f
+    private const val MIN_IRIS_DIAMETER_PX = 10f
+    private const val MIN_REGION_QUALITY = 0.36f
+    private const val MIN_CONTRAST = 8f
+    private const val MIN_SHARPNESS = 0.12f
 
     fun evaluate(frame: IrisFrameResult): IrisCaptureQuality {
         if (frame.faceCount <= 0) return IrisCaptureQuality.NO_FACE
@@ -47,5 +47,8 @@ object IrisCaptureQualityEvaluator {
         eye != null &&
             eye.rgbFeature != null &&
             eye.diameterPx >= MIN_IRIS_DIAMETER_PX &&
-            eye.qualityScore >= MIN_REGION_QUALITY
+            eye.qualityScore >= MIN_REGION_QUALITY &&
+            eye.contrastStdDev >= MIN_CONTRAST &&
+            eye.sharpnessScore >= MIN_SHARPNESS &&
+            eye.clippedFraction <= 0.35f
 }
