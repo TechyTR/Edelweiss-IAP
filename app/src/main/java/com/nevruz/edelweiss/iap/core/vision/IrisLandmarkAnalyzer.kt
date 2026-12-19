@@ -25,7 +25,10 @@ data class IrisEyePoint(
     val meanLuma: Int = 0,
     val contrastStdDev: Float = 0f,
     val sharpnessScore: Float = 0f,
-    val clippedFraction: Float = 0f
+    val clippedFraction: Float = 0f,
+    // 0 = image-left eye, 1 = image-right eye. Keeps a lone visible eye
+    // assigned to its own profile instead of shifting it into the other side.
+    val side: Int = if (x < 0.5f) 0 else 1
 )
 
 data class IrisFrameResult(
@@ -183,7 +186,8 @@ class IrisLandmarkAnalyzer(
             meanLuma = region.meanLuma,
             contrastStdDev = region.contrastStdDev,
             sharpnessScore = region.sharpnessScore,
-            clippedFraction = region.clippedFraction
+            clippedFraction = region.clippedFraction,
+            side = if (center.x() < 0.5f) 0 else 1
         )
     }
 
