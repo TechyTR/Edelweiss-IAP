@@ -11,7 +11,8 @@ data class IdentityEvaluation(
     val leftSimilarity: Float?,
     val rightSimilarity: Float?,
     val learned: Boolean,
-    val learningElapsedMs: Long?
+    val learningElapsedMs: Long?,
+    val faceContinuity: Boolean = false
 )
 
 /**
@@ -30,6 +31,8 @@ class NativeIdentityEngine(
     private var rightBase: FloatArray? = null
     private var enrolledAtEpochMs: Long = 0L
     private val learnedPairs = mutableListOf<StoredLearningPair>()
+    private var lastVerifiedFaceGeometry: FaceSupportGeometry? = null
+    private var lastVerifiedFaceAtMs: Long = 0L
 
     init {
         restorePersistentMemory()
@@ -211,15 +214,36 @@ class NativeIdentityEngine(
             }
         }
 
+        val leftDecision = output.getOrNull(1) ?: DECISION_UNKNOWN
+        val rightDecision = output.getOrNull(2) ?: DECISION_UNKNOWN
+        val nowForTracking = SystemClock.elapsedRealtime()
+        if (decision == DECISION_USER &&
+            leftDecision == DECISION_USER && rightDecision == DECISION_USER &&
+            frame.faceSupport != null
+        ) {
+            lastVerifiedFaceGeometry = frame.faceSupport
+            lastVerifiedFaceAtMs = nowForTracking
+        }
+        if (frame.faceCount == 0) {
+            lastVerifiedFaceGeometry = null
+            lastVerifiedFaceAtMs = 0L
+        }
+        val faceContinuity = decision != DECISION_USER &&
+            (left == null || right == null) &&
+            nowForTracking - lastVerifiedFaceAtMs in 0L..FACE_CONTINUITY_WINDOW_MS &&
+            frame.faceSupport != null &&
+            lastVerifiedFaceGeometry?.resembles(frame.faceSupport) == true
+
         return IdentityEvaluation(
             decision = decision,
-            leftDecision = output.getOrNull(1) ?: DECISION_UNKNOWN,
-            rightDecision = output.getOrNull(2) ?: DECISION_UNKNOWN,
+            leftDecision = leftDecision,
+            rightDecision = rightDecision,
             state = output.getOrNull(3) ?: STATE_IDLE,
             leftSimilarity = leftSimilarity,
             rightSimilarity = rightSimilarity,
             learned = learned,
-            learningElapsedMs = learningElapsedMs
+            learningElapsedMs = learningElapsedMs,
+            faceContinuity = faceContinuity
         )
     }
 
@@ -358,5 +382,6 @@ class NativeIdentityEngine(
         private const val LEARNING_QUALITY_MIN = 0.42f
         private const val MIN_ENROLLMENT_STABILITY = 0.70f
         private const val MAX_LEARNED_PAIRS = 31
+        private const val FACE_CONTINUITY_WINDOW_MS = 2_000L
     }
 }
