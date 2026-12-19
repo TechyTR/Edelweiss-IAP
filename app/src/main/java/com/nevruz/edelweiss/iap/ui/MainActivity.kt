@@ -131,7 +131,8 @@ class MainActivity : ComponentActivity() {
                     onPrimary = Color(0xFF101010),
                     onBackground = palette.text,
                     onSurface = palette.text
-                )
+                ),
+                typography = IrisTypography
             ) {
                 when (page) {
                     IapPage.HOME -> IrisAppScreen(
