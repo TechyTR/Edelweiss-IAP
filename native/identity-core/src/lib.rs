@@ -508,6 +508,19 @@ mod tests {
     }
 
     #[test]
+    fn learned_sample_can_be_removed_and_prototype_recomputed() {
+        let mut memory = ContinualIrisMemory::new(8);
+        assert!(memory.seed_or_observe_at(&[1.0, 0.0], 0.9, 0.3, Some(100)));
+        assert!(memory.seed_or_observe_at(&[0.0, 1.0], 0.9, 0.3, Some(200)));
+        assert_eq!(memory.len(), 2);
+        assert!(memory.remove_sample_by_timestamp(100));
+        assert_eq!(memory.len(), 1);
+        assert_eq!(memory.sample_timestamps_ms, vec![Some(200)]);
+        assert!(memory.similarity_to(&[0.0, 1.0]).unwrap() > 0.999);
+        assert!(!memory.remove_sample_by_timestamp(100));
+    }
+
+    #[test]
     fn one_low_similarity_frame_remains_unknown() {
         let mut engine = PrototypeIrisEngine::default();
         let output = engine.step(frame(100, Some(eye(0.2)), None));
