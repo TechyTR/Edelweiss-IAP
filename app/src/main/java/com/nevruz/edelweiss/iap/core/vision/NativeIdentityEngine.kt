@@ -114,20 +114,36 @@ class NativeIdentityEngine(
 
         val leftAccepted = NativeBridge.identityEngineEnroll(leftHandle, leftMean)
         val rightAccepted = NativeBridge.identityEngineEnroll(rightHandle, rightMean)
-        if (leftAccepted && rightAccepted) {
-            isEnrolled = true
-            isCollectingEnrollment = false
-            leftBase = leftMean.copyOf()
-            rightBase = rightMean.copyOf()
-            enrolledAtEpochMs = System.currentTimeMillis()
-            learnedPairs.clear()
-            persistMemory()
-            leftEnrollmentSamples.clear()
-            rightEnrollmentSamples.clear()
-            enrollmentSampleCount = 0
-            return true
+        if (!leftAccepted || !rightAccepted) {
+            rebuildEyeMemories()
+            return false
         }
-        return false
+
+        val previousLeftBase = leftBase
+        val previousRightBase = rightBase
+        val previousEnrolledAt = enrolledAtEpochMs
+        val previousPairs = learnedPairs.toList()
+        leftBase = leftMean.copyOf()
+        rightBase = rightMean.copyOf()
+        enrolledAtEpochMs = System.currentTimeMillis()
+        learnedPairs.clear()
+        val persisted = runCatching { persistMemory() }.isSuccess
+        if (!persisted) {
+            leftBase = previousLeftBase
+            rightBase = previousRightBase
+            enrolledAtEpochMs = previousEnrolledAt
+            learnedPairs.clear()
+            learnedPairs.addAll(previousPairs)
+            rebuildEyeMemories()
+            return false
+        }
+
+        isEnrolled = true
+        isCollectingEnrollment = false
+        leftEnrollmentSamples.clear()
+        rightEnrollmentSamples.clear()
+        enrollmentSampleCount = 0
+        return true
     }
 
     @Synchronized
@@ -262,12 +278,14 @@ class NativeIdentityEngine(
         if (elapsedMs <= 0L || leftHandle == 0L || rightHandle == 0L) return false
         val index = learnedPairs.indexOfFirst { it.runtimeTimestampMs == elapsedMs }
         if (index < 0) return false
-        learnedPairs.removeAt(index)
+        val removed = learnedPairs.removeAt(index)
         return runCatching {
-            rebuildEyeMemories()
+            check(rebuildEyeMemories())
             persistMemory()
             true
         }.getOrElse {
+            learnedPairs.add(index, removed)
+            rebuildEyeMemories()
             false
         }
     }
@@ -310,7 +328,8 @@ class NativeIdentityEngine(
         rightHandle = NativeBridge.identityEngineCreate(32)
         val leftSeed = leftBase
         val rightSeed = rightBase
-        if (leftSeed == null || rightSeed == null) return true
+        if (leftSeed == null && rightSeed == null) return true
+        if (leftSeed == null || rightSeed == null) return false
         if (!NativeBridge.identityEngineEnroll(leftHandle, leftSeed) ||
             !NativeBridge.identityEngineEnroll(rightHandle, rightSeed)
         ) return false
