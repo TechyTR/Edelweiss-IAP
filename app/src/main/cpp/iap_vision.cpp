@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <cstring>
 #include <vector>
 
 namespace {
@@ -363,9 +364,10 @@ Java_com_nevruz_edelweiss_iap_core_1vision_NativeBridge_extractRgbIrisFeatureFro
                 const auto* px = row + static_cast<size_t>(x) * 4U;
                 r = px[0]; g = px[1]; b = px[2];
             } else {
-                const auto* row = static_cast<const uint16_t*>(
-                    static_cast<const uint8_t*>(pixels) + static_cast<size_t>(y) * info.stride);
-                const uint16_t px = row[x];
+                const auto* row = static_cast<const uint8_t*>(pixels) +
+                                  static_cast<size_t>(y) * info.stride;
+                uint16_t px = 0;
+                std::memcpy(&px, row + static_cast<size_t>(x) * 2U, sizeof(px));
                 r = static_cast<uint8_t>(((px >> 11U) & 0x1FU) * 255U / 31U);
                 g = static_cast<uint8_t>(((px >> 5U) & 0x3FU) * 255U / 63U);
                 b = static_cast<uint8_t>((px & 0x1FU) * 255U / 31U);
