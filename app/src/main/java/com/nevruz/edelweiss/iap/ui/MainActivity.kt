@@ -15,6 +15,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -36,7 +38,53 @@ import com.nevruz.edelweiss.iap.core.vision.NativeIdentityEngine
 import java.util.Locale
 import kotlin.math.sqrt
 
-private enum class IapPage { HOME, TEST, IRIS_ID, PRIVACY, SETTINGS }
+private enum class IapPage { HOME, TEST, IRIS_ID, PRIVACY, SETTINGS, THEMES }
+
+private data class IapPalette(
+    val background: Color,
+    val surface: Color,
+    val card: Color,
+    val text: Color,
+    val muted: Color,
+    val accent: Color,
+    val secondary: Color,
+    val gradientMid: Color,
+    val glass: Boolean = false
+)
+
+private enum class IapVisualTheme(val title: String, val description: String) {
+    STANDARD("Standard", "Mevcut koyu arayüz"),
+    FROSTED_GLASS("Frosted Glass", "Yarı saydam, buzlu cam yüzeyler"),
+    MATERIAL_DESIGN("Material Design", "Material 3 yüzeyleri ve vurgu renkleri");
+
+    val palette: IapPalette
+        get() = when (this) {
+            STANDARD -> IapPalette(
+                Color(0xFF171717), Color(0xFF252525), Color(0xFF484848),
+                Color(0xFFF5F5F5), Color(0xFFB5B5B5), Color(0xFF67CDFF),
+                Color(0xFF718ED7), Color(0xFF5767F9)
+            )
+            FROSTED_GLASS -> IapPalette(
+                Color(0xFF101820), Color(0xAA263746), Color(0x99566C7C),
+                Color(0xFFF5FAFF), Color(0xFFC2D0DC), Color(0xFF8DDCFF),
+                Color(0xFFB5A7FF), Color(0xFF526FAD), glass = true
+            )
+            MATERIAL_DESIGN -> IapPalette(
+                Color(0xFF10131B), Color(0xFF202735), Color(0xFF303D50),
+                Color(0xFFF1F3FA), Color(0xFFBBC5D6), Color(0xFFB8C7FF),
+                Color(0xFF9CCAFF), Color(0xFF526A9B)
+            )
+        }
+
+    companion object {
+        fun fromStored(value: String?): IapVisualTheme =
+            entries.firstOrNull { it.name == value } ?: STANDARD
+    }
+}
+
+private val LocalIapPalette = staticCompositionLocalOf {
+    IapVisualTheme.STANDARD.palette
+}
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -46,19 +94,29 @@ class MainActivity : ComponentActivity() {
             var page by remember { mutableStateOf(IapPage.HOME) }
             var enrolled by remember { mutableStateOf(identityEngine.isEnrolled) }
             var privacyEnabled by remember { mutableStateOf(true) }
+            var visualTheme by remember {
+                mutableStateOf(
+                    IapVisualTheme.fromStored(
+                        getSharedPreferences("iap_preferences", MODE_PRIVATE).getString("visual_theme", "STANDARD")
+                    )
+                )
+            }
+            val palette = visualTheme.palette
 
             DisposableEffect(identityEngine) {
                 onDispose { identityEngine.close() }
             }
 
+            CompositionLocalProvider(LocalIapPalette provides palette) {
             MaterialTheme(
                 colorScheme = darkColorScheme(
-                    background = Color(0xFF171717),
-                    surface = Color(0xFF252525),
-                    primary = Color(0xFF67CDFF),
+                    background = palette.background,
+                    surface = palette.surface,
+                    primary = palette.accent,
+                    secondary = palette.secondary,
                     onPrimary = Color(0xFF101010),
-                    onBackground = Color(0xFFF5F5F5),
-                    onSurface = Color(0xFFF5F5F5)
+                    onBackground = palette.text,
+                    onSurface = palette.text
                 )
             ) {
                 when (page) {
@@ -115,6 +173,16 @@ class MainActivity : ComponentActivity() {
                             color = Color(0xFF9F9F9F)
                         )
                     }
+                    IapPage.THEMES -> IapThemeScreen(
+                        selectedTheme = visualTheme,
+                        onBack = { page = IapPage.HOME },
+                        onSelect = { selected ->
+                            visualTheme = selected
+                            getSharedPreferences("iap_preferences", MODE_PRIVATE)
+                                .edit().putString("visual_theme", selected.name).apply()
+                            page = IapPage.HOME
+                        }
+                    )
                     IapPage.SETTINGS -> IapInfoScreen(
                         title = "Ayarlar",
                         onBack = { page = IapPage.HOME }
@@ -128,6 +196,54 @@ class MainActivity : ComponentActivity() {
                     }
                 }
             }
+            }
+        }
+    }
+}
+
+
+@Composable
+private fun IapThemeScreen(
+    selectedTheme: IapVisualTheme,
+    onBack: () -> Unit,
+    onSelect: (IapVisualTheme) -> Unit
+) {
+    val palette = LocalIapPalette.current
+    Column(
+        Modifier.fillMaxSize().background(palette.background).padding(24.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        TextButton(onClick = onBack) {
+            Text("‹  Ana Menü", color = palette.muted)
+        }
+        Text("Temalar", color = palette.text, fontSize = 30.sp, fontWeight = FontWeight.Medium)
+        Text(
+            "Uygulamanın görünümünü seç. Seçimin cihazında saklanır.",
+            color = palette.muted,
+            style = MaterialTheme.typography.bodyMedium
+        )
+        IapVisualTheme.entries.forEach { theme ->
+            val active = theme == selectedTheme
+            Column(
+                Modifier.fillMaxWidth()
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(if (theme == IapVisualTheme.FROSTED_GLASS) theme.palette.card.copy(alpha = 0.78f) else theme.palette.card)
+                    .clickable { onSelect(theme) }
+                    .padding(18.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(theme.title, color = theme.palette.text, fontSize = 19.sp, fontWeight = FontWeight.SemiBold)
+                    Spacer(Modifier.weight(1f))
+                    RadioButton(selected = active, onClick = { onSelect(theme) })
+                }
+                Text(theme.description, color = theme.palette.muted, style = MaterialTheme.typography.bodySmall)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf(theme.palette.background, theme.palette.card, theme.palette.accent, theme.palette.secondary).forEach { swatch ->
+                        Box(Modifier.size(width = 42.dp, height = 10.dp).clip(RoundedCornerShape(50)).background(swatch))
+                    }
+                }
+            }
         }
     }
 }
@@ -138,8 +254,9 @@ private fun IapHomeScreen(
     privacyEnabled: Boolean,
     onNavigate: (IapPage) -> Unit
 ) {
+    val palette = LocalIapPalette.current
     BoxWithConstraints(
-        modifier = Modifier.fillMaxSize().background(Color(0xFF171717))
+        modifier = Modifier.fillMaxSize().background(palette.background)
     ) {
         val h = maxHeight
         Box(
@@ -147,9 +264,9 @@ private fun IapHomeScreen(
                 .background(
                     Brush.verticalGradient(
                         colorStops = arrayOf(
-                            0f to Color(0xFF67CDFF),
-                            0.48f to Color(0xFF5767F9),
-                            1f to Color(0x00171717)
+                            0f to palette.accent,
+                            0.48f to palette.gradientMid,
+                            1f to palette.background.copy(alpha = 0f)
                         )
                     )
                 )
@@ -191,6 +308,13 @@ private fun IapHomeScreen(
         ) { onNavigate(IapPage.PRIVACY) }
 
         MenuCard(
+            title = "Temalar",
+            statusColor = palette.secondary,
+            modifier = Modifier.align(Alignment.TopCenter).offset(y = h * 0.755f)
+                .fillMaxWidth(0.90f).height(h * 0.075f)
+        ) { onNavigate(IapPage.THEMES) }
+
+        MenuCard(
             title = "Ayarlar",
             statusColor = Color(0xFF117800),
             modifier = Modifier.align(Alignment.TopCenter).offset(y = h * 0.657f)
@@ -201,7 +325,7 @@ private fun IapHomeScreen(
             modifier = Modifier.align(Alignment.TopCenter).offset(y = h * 0.846f)
                 .fillMaxWidth(0.76f).height(h * 0.10f)
                 .clip(RoundedCornerShape(28.dp))
-                .background(Color(0xFF484848))
+                .background(palette.card)
                 .padding(horizontal = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
@@ -254,14 +378,15 @@ private fun MenuCard(
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
+    val palette = LocalIapPalette.current
     Box(
         modifier = modifier.clip(RoundedCornerShape(19.dp))
-            .background(Color(0xFF484848))
+            .background(if (palette.glass) palette.card.copy(alpha = 0.78f) else palette.card)
             .clickable(onClick = onClick)
             .padding(horizontal = 20.dp),
         contentAlignment = Alignment.CenterStart
     ) {
-        Text(title, color = Color(0xFFE8E8E8), fontSize = 18.sp)
+        Text(title, color = palette.text, fontSize = 18.sp)
         Box(
             Modifier.align(Alignment.CenterEnd).width(66.dp).height(38.dp)
                 .clip(RoundedCornerShape(50)).background(statusColor)
@@ -286,8 +411,9 @@ private fun IapInfoScreen(
     onBack: () -> Unit,
     content: @Composable ColumnScope.() -> Unit
 ) {
+    val palette = LocalIapPalette.current
     Column(
-        Modifier.fillMaxSize().background(Color(0xFF171717)).padding(24.dp),
+        Modifier.fillMaxSize().background(palette.background).padding(24.dp),
         verticalArrangement = Arrangement.spacedBy(20.dp)
     ) {
         TextButton(onClick = onBack) { Text("‹  Ana Menü", color = Color(0xFF9F9F9F)) }
@@ -298,11 +424,12 @@ private fun IapInfoScreen(
 
 @Composable
 private fun ActionButton(text: String, onClick: () -> Unit) {
+    val palette = LocalIapPalette.current
     Button(
         onClick = onClick,
         colors = ButtonDefaults.buttonColors(
-            containerColor = Color(0xFF484848),
-            contentColor = Color.White
+            containerColor = palette.card,
+            contentColor = palette.text
         )
     ) { Text(text) }
 }
@@ -313,6 +440,7 @@ private fun IapTestScreen(
     onBack: () -> Unit,
     onEnrollmentChanged: (Boolean) -> Unit
 ) {
+    val palette = LocalIapPalette.current
     val context = androidx.compose.ui.platform.LocalContext.current
     var cameraGranted by remember {
         mutableStateOf(
@@ -335,7 +463,7 @@ private fun IapTestScreen(
     }
 
     Column(
-        Modifier.fillMaxSize().background(Color(0xFF171717)).padding(16.dp),
+        Modifier.fillMaxSize().background(palette.background).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         TextButton(onClick = onBack) { Text("‹  Ana Menü", color = Color(0xFF9F9F9F)) }
@@ -343,7 +471,7 @@ private fun IapTestScreen(
         if (cameraGranted) {
             Box(
                 Modifier.fillMaxWidth().weight(1f)
-                    .background(Color(0xFF101010), RoundedCornerShape(18.dp)),
+                    .background(palette.surface, RoundedCornerShape(18.dp)),
                 contentAlignment = Alignment.Center
             ) {
                 FrontCameraPreview(
