@@ -80,7 +80,7 @@ class NativeIdentityEngine(
         if (lastEnrollmentSampleAt != 0L && now - lastEnrollmentSampleAt < ENROLLMENT_SAMPLE_INTERVAL_MS) {
             return enrollmentSampleCount
         }
-        if (leftEnrollmentSamples.size >= REQUIRED_ENROLLMENT_SAMPLES) return enrollmentSampleCount
+        if (leftEnrollmentSamples.size >= MAX_ENROLLMENT_SAMPLES) return enrollmentSampleCount
 
         if (leftEnrollmentSamples.isNotEmpty()) {
             val leftDim = leftEnrollmentSamples.first().size
@@ -387,6 +387,7 @@ class NativeIdentityEngine(
 
         private const val STATE_IDLE = 0
         private const val REQUIRED_ENROLLMENT_SAMPLES = 10
+        private const val MAX_ENROLLMENT_SAMPLES = 30
         private const val ENROLLMENT_SAMPLE_INTERVAL_MS = 450L
                 private const val LEARNING_QUALITY_MIN = 0.42f
         private const val MIN_ENROLLMENT_STABILITY = 0.70f
