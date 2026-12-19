@@ -1,56 +1,242 @@
 package com.nevruz.edelweiss.iap.core.vision
 
 import android.os.SystemClock
+import kotlin.math.sqrt
+
+data class IdentityEvaluation(
+    val decision: Int,
+    val leftDecision: Int,
+    val rightDecision: Int,
+    val state: Int,
+    val leftSimilarity: Float?,
+    val rightSimilarity: Float?,
+    val learned: Boolean
+)
 
 /**
- * Session-scoped owner for the native Rust identity engine.
- * The current visual descriptor is experimental and is not a validated
- * biometric iris template.
+ * Keeps independent, session-only memory for the image-left and image-right eye.
+ * Enrollment is explicit and uses multiple quality-qualified paired samples.
+ * The current RGB descriptor is experimental, not a validated iris biometric.
  */
 class NativeIdentityEngine : AutoCloseable {
-    private var handle: Long = NativeBridge.identityEngineCreate(32)
+    private val stateHandle = NativeBridge.identityEngineCreate(32)
+    private val leftHandle = NativeBridge.identityEngineCreate(32)
+    private val rightHandle = NativeBridge.identityEngineCreate(32)
+
     var isEnrolled: Boolean = false
         private set
+    var isCollectingEnrollment: Boolean = false
+        private set
+    var enrollmentSampleCount: Int = 0
+        private set
+
+    private val leftEnrollmentSamples = mutableListOf<FloatArray>()
+    private val rightEnrollmentSamples = mutableListOf<FloatArray>()
+    private var lastEnrollmentSampleAt = 0L
 
     @Synchronized
-    fun enroll(featureVector: FloatArray): Boolean {
-        if (handle == 0L || featureVector.isEmpty()) return false
-        val accepted = NativeBridge.identityEngineEnroll(handle, featureVector)
-        if (accepted) isEnrolled = true
-        return accepted
+    fun beginEnrollment() {
+        leftEnrollmentSamples.clear()
+        rightEnrollmentSamples.clear()
+        lastEnrollmentSampleAt = 0L
+        enrollmentSampleCount = 0
+        isCollectingEnrollment = true
+    }
+
+    /**
+     * Adds a paired sample only when both separate eye regions pass quality
+     * checks. Sampling is rate-limited to avoid filling the set with adjacent
+     * near-identical frames.
+     */
+    @Synchronized
+    fun collectEnrollmentFrame(left: IrisEyePoint?, right: IrisEyePoint?): Int {
+        if (!isCollectingEnrollment || left == null || right == null) return enrollmentSampleCount
+        if (left.rgbFeature == null || right.rgbFeature == null) return enrollmentSampleCount
+        if (left.qualityScore < ENROLLMENT_QUALITY_MIN ||
+            right.qualityScore < ENROLLMENT_QUALITY_MIN) return enrollmentSampleCount
+
+        val now = SystemClock.elapsedRealtime()
+        if (lastEnrollmentSampleAt != 0L && now - lastEnrollmentSampleAt < ENROLLMENT_SAMPLE_INTERVAL_MS) {
+            return enrollmentSampleCount
+        }
+        if (leftEnrollmentSamples.size >= REQUIRED_ENROLLMENT_SAMPLES) return enrollmentSampleCount
+
+        if (leftEnrollmentSamples.isNotEmpty()) {
+            val leftDim = leftEnrollmentSamples.first().size
+            val rightDim = rightEnrollmentSamples.first().size
+            if (left.rgbFeature.size != leftDim || right.rgbFeature.size != rightDim) {
+                return enrollmentSampleCount
+            }
+        }
+
+        leftEnrollmentSamples += left.rgbFeature.copyOf()
+        rightEnrollmentSamples += right.rgbFeature.copyOf()
+        lastEnrollmentSampleAt = now
+        enrollmentSampleCount = leftEnrollmentSamples.size
+        return enrollmentSampleCount
+    }
+
+    /**
+     * Finalizes enrollment from independent left/right sample means.
+     * A stability check rejects highly inconsistent captures.
+     */
+    @Synchronized
+    fun finishEnrollment(): Boolean {
+        if (!isCollectingEnrollment || enrollmentSampleCount < REQUIRED_ENROLLMENT_SAMPLES) return false
+
+        val leftMean = normalizedMean(leftEnrollmentSamples) ?: return false
+        val rightMean = normalizedMean(rightEnrollmentSamples) ?: return false
+        val leftStability = meanCosine(leftEnrollmentSamples, leftMean)
+        val rightStability = meanCosine(rightEnrollmentSamples, rightMean)
+        if (leftStability < MIN_ENROLLMENT_STABILITY ||
+            rightStability < MIN_ENROLLMENT_STABILITY) return false
+
+        val leftAccepted = NativeBridge.identityEngineEnroll(leftHandle, leftMean)
+        val rightAccepted = NativeBridge.identityEngineEnroll(rightHandle, rightMean)
+        if (leftAccepted && rightAccepted) {
+            isEnrolled = true
+            isCollectingEnrollment = false
+            leftEnrollmentSamples.clear()
+            rightEnrollmentSamples.clear()
+            enrollmentSampleCount = 0
+            return true
+        }
+        return false
     }
 
     @Synchronized
-    fun evaluate(
-        faceCount: Int,
-        eyeCount: Int,
-        quality: Float,
-        featureVector: FloatArray?,
-        environmentCode: Int = 0
-    ): Int {
-        if (handle == 0L) return DECISION_UNKNOWN
-        return NativeBridge.identityEngineEvaluate(
-            handle,
+    fun cancelEnrollment() {
+        isCollectingEnrollment = false
+        leftEnrollmentSamples.clear()
+        rightEnrollmentSamples.clear()
+        enrollmentSampleCount = 0
+    }
+
+    @Synchronized
+    fun evaluate(frame: IrisFrameResult, environmentCode: Int = 0): IdentityEvaluation {
+        if (stateHandle == 0L) return IdentityEvaluation(
+            DECISION_UNKNOWN, DECISION_UNKNOWN, DECISION_UNKNOWN, STATE_IDLE, null, null, false
+        )
+
+        val left = frame.eyes.getOrNull(0)
+        val right = frame.eyes.getOrNull(1)
+        val leftFeature = left?.rgbFeature
+        val rightFeature = right?.rgbFeature
+
+        val leftSimilarity = if (isEnrolled && leftFeature != null && leftHandle != 0L) {
+            NativeBridge.identityEngineSimilarity(leftHandle, leftFeature).takeIf { it.isFinite() && it >= -1f }
+        } else null
+        val rightSimilarity = if (isEnrolled && rightFeature != null && rightHandle != 0L) {
+            NativeBridge.identityEngineSimilarity(rightHandle, rightFeature).takeIf { it.isFinite() && it >= -1f }
+        } else null
+
+        val output = NativeBridge.identityEngineEvaluate(
+            stateHandle,
             SystemClock.elapsedRealtime(),
-            faceCount,
-            eyeCount,
-            quality.coerceIn(0f, 1f),
-            featureVector,
-            environmentCode
+            frame.faceCount,
+            environmentCode,
+            left != null && leftSimilarity != null,
+            left?.x ?: 0f,
+            left?.y ?: 0f,
+            (left?.diameterPx ?: 0f) / frame.frameWidth.coerceAtLeast(1),
+            (left?.diameterPx ?: 0f) / frame.frameHeight.coerceAtLeast(1),
+            left?.qualityScore ?: 0f,
+            leftSimilarity ?: 0f,
+            right != null && rightSimilarity != null,
+            right?.x ?: 0f,
+            right?.y ?: 0f,
+            (right?.diameterPx ?: 0f) / frame.frameWidth.coerceAtLeast(1),
+            (right?.diameterPx ?: 0f) / frame.frameHeight.coerceAtLeast(1),
+            right?.qualityScore ?: 0f,
+            rightSimilarity ?: 0f
+        )
+
+        val decision = output.getOrNull(0) ?: DECISION_UNKNOWN
+        var learned = false
+        // Learning is restricted to paired USER decisions in the home context.
+        // A predicted STRANGER/UNKNOWN sample is never added to the user profile.
+        if (decision == DECISION_USER && environmentCode == 0 &&
+            leftFeature != null && rightFeature != null &&
+            left != null && right != null &&
+            left.qualityScore >= LEARNING_QUALITY_MIN &&
+            right.qualityScore >= LEARNING_QUALITY_MIN
+        ) {
+            val now = SystemClock.elapsedRealtime()
+            val learnedLeft = NativeBridge.identityEngineLearn(
+                leftHandle, now, leftFeature, left.qualityScore, environmentCode
+            )
+            val learnedRight = NativeBridge.identityEngineLearn(
+                rightHandle, now, rightFeature, right.qualityScore, environmentCode
+            )
+            learned = learnedLeft && learnedRight
+        }
+
+        return IdentityEvaluation(
+            decision = decision,
+            leftDecision = output.getOrNull(1) ?: DECISION_UNKNOWN,
+            rightDecision = output.getOrNull(2) ?: DECISION_UNKNOWN,
+            state = output.getOrNull(3) ?: STATE_IDLE,
+            leftSimilarity = leftSimilarity,
+            rightSimilarity = rightSimilarity,
+            learned = learned
         )
     }
 
     @Synchronized
     override fun close() {
-        if (handle != 0L) {
-            NativeBridge.identityEngineDestroy(handle)
-            handle = 0L
+        if (stateHandle != 0L) NativeBridge.identityEngineDestroy(stateHandle)
+        if (leftHandle != 0L) NativeBridge.identityEngineDestroy(leftHandle)
+        if (rightHandle != 0L) NativeBridge.identityEngineDestroy(rightHandle)
+        cancelEnrollment()
+    }
+
+    private fun normalizedMean(samples: List<FloatArray>): FloatArray? {
+        if (samples.isEmpty()) return null
+        val dimension = samples.first().size
+        if (dimension == 0 || samples.any { it.size != dimension }) return null
+        val mean = FloatArray(dimension)
+        samples.forEach { sample ->
+            for (i in sample.indices) mean[i] += sample[i] / samples.size
         }
+        var normSquared = 0.0
+        mean.forEach { normSquared += it.toDouble() * it.toDouble() }
+        if (normSquared <= 1e-12) return null
+        val invNorm = (1.0 / sqrt(normSquared)).toFloat()
+        for (i in mean.indices) mean[i] *= invNorm
+        return mean
+    }
+
+    private fun meanCosine(samples: List<FloatArray>, prototype: FloatArray): Float {
+        if (samples.isEmpty()) return 0f
+        return samples.mapNotNull { vector ->
+            cosineSimilarity(vector, prototype)
+        }.average().toFloat()
+    }
+
+    private fun cosineSimilarity(a: FloatArray, b: FloatArray): Float? {
+        if (a.size != b.size || a.isEmpty()) return null
+        var dot = 0.0
+        var na = 0.0
+        var nb = 0.0
+        for (i in a.indices) {
+            dot += a[i].toDouble() * b[i]
+            na += a[i].toDouble() * a[i]
+            nb += b[i].toDouble() * b[i]
+        }
+        if (na <= 1e-12 || nb <= 1e-12) return null
+        return (dot / (sqrt(na) * sqrt(nb))).toFloat()
     }
 
     companion object {
         const val DECISION_UNKNOWN = 0
         const val DECISION_USER = 1
         const val DECISION_STRANGER = 2
+
+        private const val STATE_IDLE = 0
+        private const val REQUIRED_ENROLLMENT_SAMPLES = 10
+        private const val ENROLLMENT_SAMPLE_INTERVAL_MS = 120L
+        private const val ENROLLMENT_QUALITY_MIN = 0.30f
+        private const val LEARNING_QUALITY_MIN = 0.42f
+        private const val MIN_ENROLLMENT_STABILITY = 0.70f
     }
 }
