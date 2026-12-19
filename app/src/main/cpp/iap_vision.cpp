@@ -1,4 +1,6 @@
 #include <jni.h>
+#include <android/bitmap.h>
+#include "iap_identity_core.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -245,4 +247,158 @@ Java_com_nevruz_edelweiss_iap_core_1vision_NativeBridge_stepAdaptivePollMs(
 
     g_state.powerState = 2;  // VERIFY
     return 70;
+}
+
+
+extern "C"
+JNIEXPORT jlong JNICALL
+Java_com_nevruz_edelweiss_iap_core_1vision_NativeBridge_identityEngineCreate(
+    JNIEnv* /* env */, jobject /* thiz */, jint capacity
+) {
+    const size_t safe_capacity = capacity > 0 ? static_cast<size_t>(capacity) : 32U;
+    auto* engine = iap_proto_engine_new(safe_capacity);
+    return reinterpret_cast<jlong>(engine);
+}
+
+extern "C"
+JNIEXPORT void JNICALL
+Java_com_nevruz_edelweiss_iap_core_1vision_NativeBridge_identityEngineDestroy(
+    JNIEnv* /* env */, jobject /* thiz */, jlong handle
+) {
+    auto* engine = reinterpret_cast<IapPrototypeEngine*>(handle);
+    if (engine != nullptr) iap_proto_engine_free(engine);
+}
+
+extern "C"
+JNIEXPORT jboolean JNICALL
+Java_com_nevruz_edelweiss_iap_core_1vision_NativeBridge_identityEngineEnroll(
+    JNIEnv* env, jobject /* thiz */, jlong handle, jfloatArray vector
+) {
+    auto* engine = reinterpret_cast<IapPrototypeEngine*>(handle);
+    if (engine == nullptr || vector == nullptr) return JNI_FALSE;
+    const jsize length = env->GetArrayLength(vector);
+    if (length <= 0 || length > 512) return JNI_FALSE;
+    jfloat* values = env->GetFloatArrayElements(vector, nullptr);
+    if (values == nullptr) return JNI_FALSE;
+    const uint8_t accepted = iap_proto_enroll(engine, values, static_cast<size_t>(length));
+    env->ReleaseFloatArrayElements(vector, values, JNI_ABORT);
+    return accepted ? JNI_TRUE : JNI_FALSE;
+}
+
+extern "C"
+JNIEXPORT jfloat JNICALL
+Java_com_nevruz_edelweiss_iap_core_1vision_NativeBridge_identityEngineSimilarity(
+    JNIEnv* env, jobject /* thiz */, jlong handle, jfloatArray vector
+) {
+    auto* engine = reinterpret_cast<IapPrototypeEngine*>(handle);
+    if (engine == nullptr || vector == nullptr) return -2.0f;
+    const jsize length = env->GetArrayLength(vector);
+    if (length <= 0 || length > 512) return -2.0f;
+    jfloat* values = env->GetFloatArrayElements(vector, nullptr);
+    if (values == nullptr) return -2.0f;
+    float similarity = 0.0f;
+    const uint8_t ok = iap_proto_similarity(
+        engine, values, static_cast<size_t>(length), &similarity);
+    env->ReleaseFloatArrayElements(vector, values, JNI_ABORT);
+    return ok ? similarity : -2.0f;
+}
+
+extern "C"
+JNIEXPORT jfloatArray JNICALL
+Java_com_nevruz_edelweiss_iap_core_1vision_NativeBridge_extractRgbIrisFeatureFromBitmap(
+    JNIEnv* env, jobject /* thiz */, jobject bitmap,
+    jfloat normCenterX, jfloat normCenterY, jfloat diameterPx
+) {
+    if (bitmap == nullptr || !std::isfinite(normCenterX) ||
+        !std::isfinite(normCenterY) || !std::isfinite(diameterPx) ||
+        normCenterX < 0.0f || normCenterX > 1.0f ||
+        normCenterY < 0.0f || normCenterY > 1.0f || diameterPx < 8.0f) {
+        return nullptr;
+    }
+
+    AndroidBitmapInfo info{};
+    if (AndroidBitmap_getInfo(env, bitmap, &info) != ANDROID_BITMAP_RESULT_SUCCESS ||
+        info.width == 0 || info.height == 0 ||
+        (info.format != ANDROID_BITMAP_FORMAT_RGBA_8888 &&
+         info.format != ANDROID_BITMAP_FORMAT_RGB_565)) {
+        return nullptr;
+    }
+
+    void* pixels = nullptr;
+    if (AndroidBitmap_lockPixels(env, bitmap, &pixels) != ANDROID_BITMAP_RESULT_SUCCESS ||
+        pixels == nullptr) {
+        return nullptr;
+    }
+
+    constexpr int kAngles = 16;
+    constexpr int kRings = 3;
+    std::vector<float> feature;
+    feature.reserve(kAngles * kRings + 4);
+    const float cx = normCenterX * static_cast<float>(info.width);
+    const float cy = normCenterY * static_cast<float>(info.height);
+    const float radius = diameterPx * 0.5f;
+    const float inner = std::max(1.0f, radius * 0.25f);
+    const float outer = std::max(inner + 1.0f, radius * 0.85f);
+    double sumR = 0.0, sumG = 0.0, sumB = 0.0;
+    int samples = 0;
+
+    for (int ring = 0; ring < kRings; ++ring) {
+        const float t = static_cast<float>(ring) / static_cast<float>(kRings - 1);
+        const float rad = inner + t * (outer - inner);
+        for (int angleIndex = 0; angleIndex < kAngles; ++angleIndex) {
+            const float angle = 6.28318530718f * static_cast<float>(angleIndex) /
+                                static_cast<float>(kAngles);
+            const int x = static_cast<int>(std::lround(cx + std::cos(angle) * rad));
+            const int y = static_cast<int>(std::lround(cy + std::sin(angle) * rad));
+            if (x < 0 || y < 0 || x >= static_cast<int>(info.width) ||
+                y >= static_cast<int>(info.height)) {
+                feature.push_back(0.0f);
+                continue;
+            }
+
+            uint8_t r = 0, g = 0, b = 0;
+            if (info.format == ANDROID_BITMAP_FORMAT_RGBA_8888) {
+                const auto* row = static_cast<const uint8_t*>(pixels) +
+                                  static_cast<size_t>(y) * info.stride;
+                const auto* px = row + static_cast<size_t>(x) * 4U;
+                r = px[0]; g = px[1]; b = px[2];
+            } else {
+                const auto* row = static_cast<const uint16_t*>(
+                    static_cast<const uint8_t*>(pixels) + static_cast<size_t>(y) * info.stride);
+                const uint16_t px = row[x];
+                r = static_cast<uint8_t>(((px >> 11U) & 0x1FU) * 255U / 31U);
+                g = static_cast<uint8_t>(((px >> 5U) & 0x3FU) * 255U / 63U);
+                b = static_cast<uint8_t>((px & 0x1FU) * 255U / 31U);
+            }
+
+            const float rf = static_cast<float>(r) / 255.0f;
+            const float gf = static_cast<float>(g) / 255.0f;
+            const float bf = static_cast<float>(b) / 255.0f;
+            feature.push_back(0.299f * rf + 0.587f * gf + 0.114f * bf);
+            sumR += rf; sumG += gf; sumB += bf; ++samples;
+        }
+    }
+
+    AndroidBitmap_unlockPixels(env, bitmap);
+    if (samples == 0) return nullptr;
+    const float meanR = static_cast<float>(sumR / samples);
+    const float meanG = static_cast<float>(sumG / samples);
+    const float meanB = static_cast<float>(sumB / samples);
+    const float denom = std::max(1e-5f, meanR + meanG + meanB);
+    feature.push_back(meanR / denom);
+    feature.push_back(meanG / denom);
+    feature.push_back(meanB / denom);
+    feature.push_back((meanR + meanG + meanB) / 3.0f);
+
+    double normSq = 0.0;
+    for (float value : feature) normSq += static_cast<double>(value) * value;
+    if (normSq <= 1e-12) return nullptr;
+    const float invNorm = static_cast<float>(1.0 / std::sqrt(normSq));
+    for (float& value : feature) value *= invNorm;
+
+    jfloatArray output = env->NewFloatArray(static_cast<jsize>(feature.size()));
+    if (output != nullptr) {
+        env->SetFloatArrayRegion(output, 0, static_cast<jsize>(feature.size()), feature.data());
+    }
+    return output;
 }
