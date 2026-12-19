@@ -10,7 +10,8 @@ data class IdentityEvaluation(
     val state: Int,
     val leftSimilarity: Float?,
     val rightSimilarity: Float?,
-    val learned: Boolean
+    val learned: Boolean,
+    val learningElapsedMs: Long?
 )
 
 /**
@@ -115,7 +116,7 @@ class NativeIdentityEngine : AutoCloseable {
     @Synchronized
     fun evaluate(frame: IrisFrameResult, environmentCode: Int = 0): IdentityEvaluation {
         if (stateHandle == 0L) return IdentityEvaluation(
-            DECISION_UNKNOWN, DECISION_UNKNOWN, DECISION_UNKNOWN, STATE_IDLE, null, null, false
+            DECISION_UNKNOWN, DECISION_UNKNOWN, DECISION_UNKNOWN, STATE_IDLE, null, null, false, null
         )
 
         val left = frame.eyes.firstOrNull { it.side == 0 }
@@ -153,6 +154,7 @@ class NativeIdentityEngine : AutoCloseable {
 
         val decision = output.getOrNull(0) ?: DECISION_UNKNOWN
         var learned = false
+        var learningElapsedMs: Long? = null
         // Learning is restricted to paired USER decisions in the home context.
         // A predicted STRANGER/UNKNOWN sample is never added to the user profile.
         if (decision == DECISION_USER && environmentCode == 0 &&
@@ -169,6 +171,13 @@ class NativeIdentityEngine : AutoCloseable {
                 rightHandle, now, rightFeature, right.qualityScore, environmentCode
             )
             learned = learnedLeft && learnedRight
+            if (learned) {
+                learningElapsedMs = now
+            } else {
+                // Never leave a one-sided sample behind if the paired update failed.
+                if (learnedLeft) NativeBridge.identityEngineRemoveLearned(leftHandle, now)
+                if (learnedRight) NativeBridge.identityEngineRemoveLearned(rightHandle, now)
+            }
         }
 
         return IdentityEvaluation(
@@ -178,8 +187,17 @@ class NativeIdentityEngine : AutoCloseable {
             state = output.getOrNull(3) ?: STATE_IDLE,
             leftSimilarity = leftSimilarity,
             rightSimilarity = rightSimilarity,
-            learned = learned
+            learned = learned,
+            learningElapsedMs = learningElapsedMs
         )
+    }
+
+    @Synchronized
+    fun undoLearning(elapsedMs: Long): Boolean {
+        if (elapsedMs <= 0L || leftHandle == 0L || rightHandle == 0L) return false
+        val leftRemoved = NativeBridge.identityEngineRemoveLearned(leftHandle, elapsedMs)
+        val rightRemoved = NativeBridge.identityEngineRemoveLearned(rightHandle, elapsedMs)
+        return leftRemoved && rightRemoved
     }
 
     @Synchronized
