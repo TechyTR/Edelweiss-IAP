@@ -159,6 +159,9 @@ class ScallopedShape(
 
 @Composable
 fun IrisAppScreen(
+    initialTheme: IrisThemeMode = IrisThemeMode.FROSTED_GLASS,
+    onThemeSelected: (IrisThemeMode) -> Unit = {},
+    onOpenCamera: () -> Unit = {},
     cameraPreviewContent: @Composable BoxScope.() -> Unit = {
         // Ön kamera bağlanana kadar gösterilecek bilgilendirici placeholder
         Box(
@@ -177,8 +180,10 @@ fun IrisAppScreen(
         }
     }
 ) {
-    var currentTheme by remember { mutableStateOf(IrisThemeMode.FROSTED_GLASS) }
+    var currentTheme by remember { mutableStateOf(initialTheme) }
     var currentTab by remember { mutableStateOf(IrisTab.HOME) }
+
+    LaunchedEffect(initialTheme) { currentTheme = initialTheme }
 
     // Ayar anahtarları (Referans 1.png'deki 4 çubuk)
     var irisTrackingEnabled by remember { mutableStateOf(false) }
@@ -277,7 +282,10 @@ fun IrisAppScreen(
                 IrisTab.HOME -> IrisHomeContent(
                     colors = colors,
                     currentTheme = currentTheme,
-                    onThemeSelected = { currentTheme = it },
+                    onThemeSelected = {
+                        currentTheme = it
+                        onThemeSelected(it)
+                    },
                     irisTrackingEnabled = irisTrackingEnabled,
                     onIrisTrackingChange = { irisTrackingEnabled = it },
                     nightEyeComfortEnabled = nightEyeComfortEnabled,
@@ -301,7 +309,10 @@ fun IrisAppScreen(
         // Alt Yüzen Navigasyon Çubuğu (Referans görsellerdeki kapsül + tırtıklı şekil)
         IrisFloatingBottomBar(
             currentTab = currentTab,
-            onTabSelected = { currentTab = it },
+            onTabSelected = {
+                if (it == IrisTab.CAMERA) onOpenCamera()
+                else currentTab = IrisTab.HOME
+            },
             colors = colors,
             modifier = Modifier
                 .align(Alignment.BottomCenter)
