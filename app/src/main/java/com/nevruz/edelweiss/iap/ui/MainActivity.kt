@@ -688,8 +688,12 @@ private fun IapTestScreen(
                             val label = when (evaluation.decision) {
                                 NativeIdentityEngine.DECISION_USER -> "USER · deneysel iki-göz eşleşmesi"
                                 NativeIdentityEngine.DECISION_STRANGER -> "STRANGER · deneysel iki-göz ayrımı"
-                                else -> if (identityEngine.isEnrolled) "UNKNOWN · güvenilir karar yok"
-                                    else "UNKNOWN · Iris ID kaydı bekleniyor"
+                                else -> when {
+                                    !identityEngine.isEnrolled -> "UNKNOWN · Iris ID kaydı bekleniyor"
+                                    evaluation.faceContinuity -> "UNKNOWN · yüz takibi eşleşiyor, göz doğrulaması bekleniyor"
+                                    evaluation.faceGeometryChanged -> "UNKNOWN · yüz hattı değişti, göz doğrulaması bekleniyor"
+                                    else -> "UNKNOWN · güvenilir karar yok"
+                                }
                             }
 
                             val now = System.currentTimeMillis()
@@ -729,7 +733,8 @@ private fun IapTestScreen(
                                 "\nYüz referansı: " + frame.faceCount + " · Göz ROI: " + frame.eyes.size +
                                 "\nSol göz kalite: " + leftQuality + " · Sağ göz kalite: " + rightQuality +
                                 "\nSol/sağ iris çapı: " + leftDiameter + " / " + rightDiameter + " px" +
-                                "\nKare: " + frame.frameWidth + "×" + frame.frameHeight
+                                "\nKare: " + frame.frameWidth + "×" + frame.frameHeight +
+                                "\nYüz geometrisi: " + if (frame.faceSupport != null) "yardımcı takip" else "bulunamadı"
 
                             activity.runOnUiThread {
                                 enrollmentProgress = count
