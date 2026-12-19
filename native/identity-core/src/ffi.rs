@@ -7,6 +7,35 @@ use std::slice;
 const MAX_FEATURE_DIMENSION: usize = 512;
 const MAX_MEMORY_SAMPLES: usize = 256;
 
+fn valid_feature_vector(values: &[f32]) -> bool {
+    !values.is_empty()
+        && values.len() <= MAX_FEATURE_DIMENSION
+        && values.iter().all(|value| value.is_finite())
+}
+
+fn valid_observation(
+    x: f32,
+    y: f32,
+    width: f32,
+    height: f32,
+    quality: f32,
+    similarity: Option<f32>,
+) -> bool {
+    x.is_finite()
+        && y.is_finite()
+        && width.is_finite()
+        && height.is_finite()
+        && quality.is_finite()
+        && (0.0..=1.0).contains(&x)
+        && (0.0..=1.0).contains(&y)
+        && width > 0.0
+        && width <= 1.0
+        && height > 0.0
+        && height <= 1.0
+        && (0.0..=1.0).contains(&quality)
+        && similarity.map(|value| value.is_finite() && (-1.0..=1.0).contains(&value)).unwrap_or(true)
+}
+
 #[repr(C)]
 #[derive(Debug, Clone, Copy)]
 pub struct CPrototypeOutput {
@@ -73,7 +102,7 @@ pub unsafe extern "C" fn iap_proto_enroll(
     }
     let engine = &mut *ptr;
     let slice_v = slice::from_raw_parts(vec_ptr, len);
-    if engine.enroll_initial(slice_v) { 1 } else { 0 }
+    if valid_feature_vector(slice_v) && engine.enroll_initial(slice_v) { 1 } else { 0 }
 }
 
 #[no_mangle]
@@ -85,12 +114,16 @@ pub unsafe extern "C" fn iap_proto_learn_sample(
     quality: f32,
     env_code: u32,
 ) -> u8 {
-    if ptr.is_null() || vec_ptr.is_null() || len == 0 {
+    if ptr.is_null() || vec_ptr.is_null() || len == 0 || len > MAX_FEATURE_DIMENSION
+        || !quality.is_finite() || !(0.0..=1.0).contains(&quality)
+    {
         return 0;
     }
     let engine = &mut *ptr;
     let slice_v = slice::from_raw_parts(vec_ptr, len);
-    if engine.learn_from_eye(elapsed_ms, slice_v, quality, parse_env(env_code)) {
+    if valid_feature_vector(slice_v)
+        && engine.learn_from_eye(elapsed_ms, slice_v, quality, parse_env(env_code))
+    {
         1
     } else {
         0
@@ -104,11 +137,14 @@ pub unsafe extern "C" fn iap_proto_similarity(
     len: usize,
     out_sim: *mut f32,
 ) -> u8 {
-    if ptr.is_null() || vec_ptr.is_null() || out_sim.is_null() || len == 0 {
+    if ptr.is_null() || vec_ptr.is_null() || out_sim.is_null() || len == 0 || len > MAX_FEATURE_DIMENSION {
         return 0;
     }
     let engine = &*ptr;
     let slice_v = slice::from_raw_parts(vec_ptr, len);
+    if !valid_feature_vector(slice_v) {
+        return 0;
+    }
     match engine.memory.similarity_to(slice_v) {
         Some(sim) => {
             *out_sim = sim;
@@ -157,27 +193,34 @@ pub unsafe extern "C" fn iap_proto_step(
     }
 
     let engine = &mut *ptr;
-    let left_eye = if has_left != 0 {
+    let left_similarity = if has_lsim != 0 { Some(lsim) } else { None };
+    let right_similarity = if has_rsim != 0 { Some(rsim) } else { None };
+
+    let left_eye = if has_left != 0
+        && valid_observation(lx, ly, lw, lh, lq, left_similarity)
+    {
         Some(EyeObservation {
             x: lx,
             y: ly,
             width: lw,
             height: lh,
             quality: lq,
-            similarity: if has_lsim != 0 { Some(lsim) } else { None },
+            similarity: left_similarity,
         })
     } else {
         None
     };
 
-    let right_eye = if has_right != 0 {
+    let right_eye = if has_right != 0
+        && valid_observation(rx, ry, rw, rh, rq, right_similarity)
+    {
         Some(EyeObservation {
             x: rx,
             y: ry,
             width: rw,
             height: rh,
             quality: rq,
-            similarity: if has_rsim != 0 { Some(rsim) } else { None },
+            similarity: right_similarity,
         })
     } else {
         None
@@ -263,4 +306,60 @@ mod tests {
         assert_eq!(capacity, MAX_MEMORY_SAMPLES);
         unsafe { iap_proto_engine_free(engine) };
     }
+    #[test]
+    fn non_finite_enrollment_vector_is_rejected() {
+        let engine = iap_proto_engine_new(8);
+        let invalid = [0.1_f32, f32::NAN, 0.3];
+        let result = unsafe { iap_proto_enroll(engine, invalid.as_ptr(), invalid.len()) };
+        assert_eq!(result, 0);
+        unsafe { iap_proto_engine_free(engine) };
+    }
+
+    #[test]
+    fn learning_rejects_invalid_quality_and_oversized_vectors() {
+        let engine = iap_proto_engine_new(8);
+        let vector = [0.1_f32, 0.2];
+        let bad_quality = unsafe {
+            iap_proto_learn_sample(engine, 100, vector.as_ptr(), vector.len(), f32::NAN, 0)
+        };
+        assert_eq!(bad_quality, 0);
+
+        let oversized = vec![0.1_f32; MAX_FEATURE_DIMENSION + 1];
+        let too_large = unsafe {
+            iap_proto_learn_sample(engine, 200, oversized.as_ptr(), oversized.len(), 0.9, 0)
+        };
+        assert_eq!(too_large, 0);
+        unsafe { iap_proto_engine_free(engine) };
+    }
+
+    #[test]
+    fn invalid_eye_observation_is_ignored_by_engine() {
+        let engine = iap_proto_engine_new(8);
+        let output = unsafe {
+            iap_proto_step(
+                engine, 100, 1, 0,
+                1, f32::NAN, 0.5, 0.1, 0.1, 0.9, 0.2, 1,
+                0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0,
+            )
+        };
+        assert_eq!(output.overall_decision, 0);
+        assert_eq!(output.left_decision, 0);
+        unsafe { iap_proto_engine_free(engine) };
+    }
+
+    #[test]
+    fn invalid_similarity_input_does_not_overwrite_output() {
+        let engine = iap_proto_engine_new(8);
+        let enrolled = [1.0_f32, 0.0];
+        assert_eq!(unsafe { iap_proto_enroll(engine, enrolled.as_ptr(), enrolled.len()) }, 1);
+        let invalid = [f32::INFINITY, 0.0];
+        let mut similarity = 7.0_f32;
+        let result = unsafe {
+            iap_proto_similarity(engine, invalid.as_ptr(), invalid.len(), &mut similarity)
+        };
+        assert_eq!(result, 0);
+        assert_eq!(similarity, 7.0);
+        unsafe { iap_proto_engine_free(engine) };
+    }
+
 }
