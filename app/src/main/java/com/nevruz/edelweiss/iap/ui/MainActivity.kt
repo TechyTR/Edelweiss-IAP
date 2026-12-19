@@ -7,6 +7,8 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -23,6 +25,7 @@ import androidx.compose.foundation.border
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -275,126 +278,170 @@ private fun IapHomeScreen(
     onNavigate: (IapPage) -> Unit
 ) {
     val palette = LocalIapPalette.current
+    var entered by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { entered = true }
+
+    val headerProgress by animateFloatAsState(
+        targetValue = if (entered) 1f else 0f,
+        animationSpec = tween(durationMillis = 700),
+    )
+    val testProgress by animateFloatAsState(
+        targetValue = if (entered) 1f else 0f,
+        animationSpec = tween(durationMillis = 520, delayMillis = 100),
+    )
+    val irisProgress by animateFloatAsState(
+        targetValue = if (entered) 1f else 0f,
+        animationSpec = tween(durationMillis = 520, delayMillis = 190),
+    )
+    val privacyProgress by animateFloatAsState(
+        targetValue = if (entered) 1f else 0f,
+        animationSpec = tween(durationMillis = 520, delayMillis = 280),
+    )
+    val settingsProgress by animateFloatAsState(
+        targetValue = if (entered) 1f else 0f,
+        animationSpec = tween(durationMillis = 520, delayMillis = 370),
+    )
+    val navProgress by animateFloatAsState(
+        targetValue = if (entered) 1f else 0f,
+        animationSpec = tween(durationMillis = 600, delayMillis = 460),
+    )
+
     BoxWithConstraints(
         modifier = Modifier.fillMaxSize().background(palette.background)
     ) {
         val h = maxHeight
         Box(
-            Modifier.fillMaxWidth().height(h * 0.265f).align(Alignment.TopCenter)
+            Modifier.fillMaxWidth().height(h * 0.275f).align(Alignment.TopCenter)
                 .background(
                     Brush.verticalGradient(
                         colorStops = arrayOf(
-                            0f to palette.accent,
-                            0.48f to palette.gradientMid,
+                            0f to Color(0xFF536BFF),
+                            0.46f to Color(0xFF443E8F),
                             1f to palette.background.copy(alpha = 0f)
                         )
                     )
                 )
         )
 
-        Text(
-            "Iris - 1.0",
-            modifier = Modifier.align(Alignment.TopCenter).offset(y = h * 0.072f),
-            color = palette.text,
-            fontSize = 42.sp,
-            fontWeight = FontWeight.Normal
-        )
-        Text(
-            "Developed by Nevruz / Weiss2X",
-            modifier = Modifier.align(Alignment.TopCenter).offset(y = h * 0.153f),
-            color = palette.secondary,
-            fontSize = 12.sp
-        )
-
-        MenuCard(
-            title = "Test",
-            statusColor = Color(0xFF571616),
-            modifier = Modifier.align(Alignment.TopCenter).offset(y = h * 0.265f)
-                .fillMaxWidth(0.90f).height(h * 0.10f)
-        ) { onNavigate(IapPage.TEST) }
-
-        MenuCard(
-            title = "Iris ID",
-            statusColor = if (enrolled) Color(0xFF117800) else Color(0xFF571616),
-            modifier = Modifier.align(Alignment.TopCenter).offset(y = h * 0.388f)
-                .fillMaxWidth(0.90f).height(h * 0.13f)
-        ) { onNavigate(IapPage.IRIS_ID) }
-
-        MenuCard(
-            title = "Gizlilik Modu",
-            statusColor = if (privacyEnabled) Color(0xFF117800) else Color(0xFF571616),
-            modifier = Modifier.align(Alignment.TopCenter).offset(y = h * 0.546f)
-                .fillMaxWidth(0.90f).height(h * 0.08f)
-        ) { onNavigate(IapPage.PRIVACY) }
-
-        Row(
-            modifier = Modifier.align(Alignment.TopCenter).offset(y = h * 0.755f)
-                .fillMaxWidth(0.90f).height(h * 0.075f),
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        Column(
+            modifier = Modifier.fillMaxSize()
+                .padding(horizontal = 20.dp)
+                .padding(top = h * 0.055f, bottom = h * 0.035f),
+            horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            MiniMenuCard(
-                title = "Öğrenme Günlüğü",
-                modifier = Modifier.weight(1.25f).fillMaxHeight(),
-                onClick = { onNavigate(IapPage.LOG) }
-            )
-            MiniMenuCard(
-                title = "Temalar",
-                modifier = Modifier.weight(0.75f).fillMaxHeight(),
-                onClick = { onNavigate(IapPage.THEMES) }
-            )
-        }
-
-        MenuCard(
-            title = "Ayarlar",
-            statusColor = Color(0xFF117800),
-            modifier = Modifier.align(Alignment.TopCenter).offset(y = h * 0.657f)
-                .fillMaxWidth(0.90f).height(h * 0.08f)
-        ) { onNavigate(IapPage.SETTINGS) }
-
-        Row(
-            modifier = Modifier.align(Alignment.TopCenter).offset(y = h * 0.846f)
-                .fillMaxWidth(0.76f).height(h * 0.10f)
-                .clip(RoundedCornerShape(28.dp))
-                .background(palette.card)
-                .padding(horizontal = 14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Canvas(Modifier.size(38.dp).clickable { onNavigate(IapPage.HOME) }) {
-                val p = Path().apply {
-                    moveTo(size.width * 0.12f, size.height * 0.46f)
-                    lineTo(size.width * 0.50f, size.height * 0.14f)
-                    lineTo(size.width * 0.88f, size.height * 0.46f)
-                    lineTo(size.width * 0.80f, size.height * 0.46f)
-                    lineTo(size.width * 0.80f, size.height * 0.88f)
-                    lineTo(size.width * 0.58f, size.height * 0.88f)
-                    lineTo(size.width * 0.58f, size.height * 0.62f)
-                    lineTo(size.width * 0.42f, size.height * 0.62f)
-                    lineTo(size.width * 0.42f, size.height * 0.88f)
-                    lineTo(size.width * 0.20f, size.height * 0.88f)
-                    lineTo(size.width * 0.20f, size.height * 0.46f)
-                    close()
-                }
-                drawPath(p, palette.muted)
-            }
-            Text("Ana Menü", color = palette.muted, fontSize = 22.sp)
-            Canvas(
-                Modifier.size(38.dp).clickable { onNavigate(IapPage.SETTINGS) }
+            Column(
+                modifier = Modifier.fillMaxWidth().weight(0.95f),
+                horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                val center = Offset(size.width / 2f, size.height / 2f)
-                drawCircle(palette.muted, radius = size.minDimension * 0.34f, center = center, style = Stroke(3.dp.toPx()))
-                drawCircle(palette.muted, radius = size.minDimension * 0.11f, center = center)
-                for (i in 0 until 8) {
-                    val angle = i * (Math.PI / 4.0)
-                    val start = Offset(
-                        center.x + kotlin.math.cos(angle).toFloat() * size.minDimension * 0.34f,
-                        center.y + kotlin.math.sin(angle).toFloat() * size.minDimension * 0.34f
-                    )
-                    val end = Offset(
-                        center.x + kotlin.math.cos(angle).toFloat() * size.minDimension * 0.46f,
-                        center.y + kotlin.math.sin(angle).toFloat() * size.minDimension * 0.46f
-                    )
-                    drawLine(palette.muted, start, end, strokeWidth = 3.dp.toPx(), cap = StrokeCap.Round)
+                Text(
+                    "Iris - 1.0",
+                    color = Color.White,
+                    fontSize = 42.sp,
+                    fontWeight = FontWeight.Normal,
+                    modifier = Modifier.graphicsLayer {
+                        alpha = headerProgress
+                        translationY = (1f - headerProgress) * 18f
+                    }
+                )
+                Text(
+                    "Developed by Nevruz / Weiss2X",
+                    color = Color(0xFF78B9FF),
+                    fontSize = 12.sp,
+                    modifier = Modifier.padding(top = 8.dp).graphicsLayer {
+                        alpha = headerProgress
+                        translationY = (1f - headerProgress) * 12f
+                    }
+                )
+            }
+
+            Column(
+                modifier = Modifier.fillMaxWidth().weight(3.8f),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                MenuCard(
+                    title = "Test",
+                    statusColor = Color(0xFF571616),
+                    modifier = Modifier.weight(1f).fillMaxWidth().graphicsLayer {
+                        alpha = testProgress
+                        translationY = (1f - testProgress) * 28f
+                    }
+                ) { onNavigate(IapPage.TEST) }
+
+                MenuCard(
+                    title = "Iris ID",
+                    statusColor = if (enrolled) Color(0xFF117800) else Color(0xFF571616),
+                    modifier = Modifier.weight(1f).fillMaxWidth().graphicsLayer {
+                        alpha = irisProgress
+                        translationY = (1f - irisProgress) * 28f
+                    }
+                ) { onNavigate(IapPage.IRIS_ID) }
+
+                MenuCard(
+                    title = "Gizlilik Modu",
+                    statusColor = if (privacyEnabled) Color(0xFF117800) else Color(0xFF571616),
+                    modifier = Modifier.weight(1f).fillMaxWidth().graphicsLayer {
+                        alpha = privacyProgress
+                        translationY = (1f - privacyProgress) * 28f
+                    }
+                ) { onNavigate(IapPage.PRIVACY) }
+
+                MenuCard(
+                    title = "Ayarlar",
+                    statusColor = Color(0xFF117800),
+                    modifier = Modifier.weight(1f).fillMaxWidth().graphicsLayer {
+                        alpha = settingsProgress
+                        translationY = (1f - settingsProgress) * 28f
+                    }
+                ) { onNavigate(IapPage.SETTINGS) }
+            }
+
+            Row(
+                modifier = Modifier.padding(top = 18.dp).fillMaxWidth(0.84f)
+                    .height(70.dp)
+                    .graphicsLayer {
+                        alpha = navProgress
+                        translationY = (1f - navProgress) * 20f
+                    }
+                    .clip(RoundedCornerShape(28.dp))
+                    .background(palette.card)
+                    .padding(horizontal = 18.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Canvas(Modifier.size(34.dp).clickable { onNavigate(IapPage.HOME) }) {
+                    val p = Path().apply {
+                        moveTo(size.width * 0.12f, size.height * 0.46f)
+                        lineTo(size.width * 0.50f, size.height * 0.14f)
+                        lineTo(size.width * 0.88f, size.height * 0.46f)
+                        lineTo(size.width * 0.80f, size.height * 0.46f)
+                        lineTo(size.width * 0.80f, size.height * 0.88f)
+                        lineTo(size.width * 0.58f, size.height * 0.88f)
+                        lineTo(size.width * 0.58f, size.height * 0.62f)
+                        lineTo(size.width * 0.42f, size.height * 0.62f)
+                        lineTo(size.width * 0.42f, size.height * 0.88f)
+                        lineTo(size.width * 0.20f, size.height * 0.88f)
+                        lineTo(size.width * 0.20f, size.height * 0.46f)
+                        close()
+                    }
+                    drawPath(p, palette.muted)
+                }
+                Text("Ana Menü", color = palette.muted, fontSize = 21.sp)
+                Canvas(Modifier.size(34.dp).clickable { onNavigate(IapPage.SETTINGS) }) {
+                    val center = Offset(size.width / 2f, size.height / 2f)
+                    drawCircle(palette.muted, radius = size.minDimension * 0.34f, center = center, style = Stroke(3.dp.toPx()))
+                    drawCircle(palette.muted, radius = size.minDimension * 0.11f, center = center)
+                    for (i in 0 until 8) {
+                        val angle = i * (Math.PI / 4.0)
+                        val start = Offset(
+                            center.x + kotlin.math.cos(angle).toFloat() * size.minDimension * 0.34f,
+                            center.y + kotlin.math.sin(angle).toFloat() * size.minDimension * 0.34f
+                        )
+                        val end = Offset(
+                            center.x + kotlin.math.cos(angle).toFloat() * size.minDimension * 0.46f,
+                            center.y + kotlin.math.sin(angle).toFloat() * size.minDimension * 0.46f
+                        )
+                        drawLine(palette.muted, start, end, strokeWidth = 3.dp.toPx(), cap = StrokeCap.Round)
+                    }
                 }
             }
         }
