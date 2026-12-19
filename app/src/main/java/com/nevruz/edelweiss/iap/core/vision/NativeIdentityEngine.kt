@@ -13,7 +13,9 @@ data class IdentityEvaluation(
     val learned: Boolean,
     val learningElapsedMs: Long?,
     val faceContinuity: Boolean = false,
-    val faceGeometryChanged: Boolean = false
+    val faceGeometryChanged: Boolean = false,
+    val frameContinuity: Boolean = false,
+    val continuityAssisted: Boolean = false
 )
 
 /**
@@ -34,6 +36,12 @@ class NativeIdentityEngine(
     private val learnedPairs = mutableListOf<StoredLearningPair>()
     private var lastVerifiedFaceGeometry: FaceSupportGeometry? = null
     private var lastVerifiedFaceAtMs: Long = 0L
+    // Volatile, session-only snapshots from the last directly verified USER frame.
+    // They are used only for short-gap continuity, never persisted or learned from.
+    private var lastVerifiedEyeFeatures: Map<Int, FloatArray> = emptyMap()
+    private var lastVerifiedEyePositions: Map<Int, Pair<Float, Float>> = emptyMap()
+    private var lastVerifiedEyeDiameters: Map<Int, Float> = emptyMap()
+    private var lastVerifiedFrameAtMs: Long = 0L
 
     init {
         restorePersistentMemory()
@@ -242,28 +250,71 @@ class NativeIdentityEngine(
         val leftDecision = output.getOrNull(1) ?: DECISION_UNKNOWN
         val rightDecision = output.getOrNull(2) ?: DECISION_UNKNOWN
         val nowForTracking = SystemClock.elapsedRealtime()
-        if (decision == DECISION_USER &&
-            leftDecision == DECISION_USER && rightDecision == DECISION_USER &&
-            frame.faceSupport != null
-        ) {
+        val directlyVerifiedUser = decision == DECISION_USER &&
+            leftDecision == DECISION_USER && rightDecision == DECISION_USER
+
+        if (directlyVerifiedUser) {
             lastVerifiedFaceGeometry = frame.faceSupport
             lastVerifiedFaceAtMs = nowForTracking
+            lastVerifiedEyeFeatures = frame.eyes.mapNotNull { eye ->
+                eye.rgbFeature?.let { eye.side to it.copyOf() }
+            }.toMap()
+            lastVerifiedEyePositions = frame.eyes.associate { it.side to (it.x to it.y) }
+            lastVerifiedEyeDiameters = frame.eyes.associate { it.side to
+                (it.diameterPx / frame.frameWidth.coerceAtLeast(1)) }
+            lastVerifiedFrameAtMs = nowForTracking
         }
+
         if (frame.faceCount == 0) {
             lastVerifiedFaceGeometry = null
             lastVerifiedFaceAtMs = 0L
+            lastVerifiedEyeFeatures = emptyMap()
+            lastVerifiedEyePositions = emptyMap()
+            lastVerifiedEyeDiameters = emptyMap()
+            lastVerifiedFrameAtMs = 0L
         }
+
         val withinFaceWindow = nowForTracking - lastVerifiedFaceAtMs in 0L..FACE_CONTINUITY_WINDOW_MS
         val noPairedEyeVerification = left == null || right == null
-        val faceContinuity = decision != DECISION_USER && noPairedEyeVerification &&
+        val faceContinuity = !directlyVerifiedUser && noPairedEyeVerification &&
             withinFaceWindow && frame.faceSupport != null &&
             lastVerifiedFaceGeometry?.resembles(frame.faceSupport) == true
-        val faceGeometryChanged = decision != DECISION_USER && noPairedEyeVerification &&
+        val faceGeometryChanged = !directlyVerifiedUser && noPairedEyeVerification &&
             withinFaceWindow && frame.faceSupport != null &&
             lastVerifiedFaceGeometry?.resembles(frame.faceSupport) == false
 
+        // Compare the current frame with the last directly verified USER frame.
+        // A single visible eye is enough for continuity, but requires a strong
+        // descriptor match and stable normalized position/size within a short window.
+        val withinFrameWindow = lastVerifiedFrameAtMs != 0L &&
+            nowForTracking - lastVerifiedFrameAtMs in 0L..FRAME_CONTINUITY_WINDOW_MS
+        val frameContinuity = !directlyVerifiedUser && decision == DECISION_UNKNOWN &&
+            withinFrameWindow && frame.eyes.any { eye ->
+                val previous = lastVerifiedEyeFeatures[eye.side]
+                val previousPosition = lastVerifiedEyePositions[eye.side]
+                val previousDiameter = lastVerifiedEyeDiameters[eye.side]
+                val currentFeature = eye.rgbFeature
+                if (previous == null || previousPosition == null ||
+                    previousDiameter == null || currentFeature == null
+                ) {
+                    false
+                } else {
+                    val featureSimilarity = cosineSimilarity(previous, currentFeature) ?: -1f
+                    val positionDelta = kotlin.math.hypot(
+                        eye.x - previousPosition.first,
+                        eye.y - previousPosition.second
+                    )
+                    val diameter = eye.diameterPx / frame.frameWidth.coerceAtLeast(1)
+                    featureSimilarity >= FRAME_CONTINUITY_MIN_SIMILARITY &&
+                        positionDelta <= FRAME_CONTINUITY_MAX_POSITION_DELTA &&
+                        kotlin.math.abs(diameter - previousDiameter) <= FRAME_CONTINUITY_MAX_DIAMETER_DELTA
+                }
+            }
+        val continuityAssisted = frameContinuity || faceContinuity
+        val effectiveDecision = if (continuityAssisted) DECISION_USER else decision
+
         return IdentityEvaluation(
-            decision = decision,
+            decision = effectiveDecision,
             leftDecision = leftDecision,
             rightDecision = rightDecision,
             state = output.getOrNull(3) ?: STATE_IDLE,
@@ -272,7 +323,9 @@ class NativeIdentityEngine(
             learned = learned,
             learningElapsedMs = learningElapsedMs,
             faceContinuity = faceContinuity,
-            faceGeometryChanged = faceGeometryChanged
+            faceGeometryChanged = faceGeometryChanged,
+            frameContinuity = frameContinuity,
+            continuityAssisted = continuityAssisted
         )
     }
 
@@ -415,5 +468,9 @@ class NativeIdentityEngine(
         private const val MIN_ENROLLMENT_STABILITY = 0.70f
         private const val MAX_LEARNED_PAIRS = 31
         private const val FACE_CONTINUITY_WINDOW_MS = 2_000L
+        private const val FRAME_CONTINUITY_WINDOW_MS = 1_200L
+        private const val FRAME_CONTINUITY_MIN_SIMILARITY = 0.94f
+        private const val FRAME_CONTINUITY_MAX_POSITION_DELTA = 0.10f
+        private const val FRAME_CONTINUITY_MAX_DIAMETER_DELTA = 0.06f
     }
 }
