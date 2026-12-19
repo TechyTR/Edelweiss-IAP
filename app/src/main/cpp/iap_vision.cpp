@@ -470,3 +470,15 @@ Java_com_nevruz_edelweiss_iap_core_1vision_NativeBridge_identityEngineLearn(
     env->ReleaseFloatArrayElements(vector, values, JNI_ABORT);
     return accepted ? JNI_TRUE : JNI_FALSE;
 }
+
+extern "C"
+JNIEXPORT jboolean JNICALL
+Java_com_nevruz_edelweiss_iap_core_1vision_NativeBridge_identityEngineRemoveLearned(
+    JNIEnv* /* env */, jobject /* thiz */, jlong handle, jlong elapsedMs
+) {
+    auto* engine = reinterpret_cast<IapPrototypeEngine*>(handle);
+    if (engine == nullptr || elapsedMs < 0) return JNI_FALSE;
+    return iap_proto_remove_learned_sample(
+        engine, static_cast<uint64_t>(elapsedMs)
+    ) ? JNI_TRUE : JNI_FALSE;
+}
