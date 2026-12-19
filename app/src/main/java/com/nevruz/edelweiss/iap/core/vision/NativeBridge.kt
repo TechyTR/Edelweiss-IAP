@@ -54,6 +54,7 @@ object NativeBridge {
     external fun identityEngineDestroy(handle: Long)
     external fun identityEngineEnroll(handle: Long, featureVector: FloatArray): Boolean
     external fun identityEngineSimilarity(handle: Long, featureVector: FloatArray): Float
+    external fun identityEngineEvaluate(\n        handle: Long, elapsedMs: Long, faceCount: Int, eyeCount: Int,\n        quality: Float, featureVector: FloatArray?, environmentCode: Int\n    ): Int
 
     external fun stepAdaptivePollMs(
         elapsedMs: Long,
