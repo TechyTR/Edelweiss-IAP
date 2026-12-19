@@ -143,6 +143,7 @@ class MainActivity : ComponentActivity() {
                     )
                     IapPage.LOG -> IapLearningLogScreen(
                         repository = decisionLog,
+                        identityEngine = identityEngine,
                         refreshVersion = logRevision,
                         onBack = { page = IapPage.HOME }
                     )
@@ -484,11 +485,13 @@ private fun MiniMenuCard(
 @Composable
 private fun IapLearningLogScreen(
     repository: DecisionLogRepository,
+    identityEngine: NativeIdentityEngine,
     refreshVersion: Int,
     onBack: () -> Unit
 ) {
     val palette = LocalIapPalette.current
     var entries by remember { mutableStateOf(repository.readAll()) }
+    var notice by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(refreshVersion) { entries = repository.readAll() }
 
@@ -504,16 +507,22 @@ private fun IapLearningLogScreen(
         Text("Öğrenme Günlüğü", color = palette.text, fontSize = 28.sp, fontWeight = FontWeight.Medium)
         Text(
             "Motorun kararları, iki gözün ayrı skorları ve öğrenme olayları burada tutulur. " +
-                "Kayıtlar yalnızca bu cihazda saklanır; kamera görüntüsü veya özellik vektörü kaydedilmez.",
+                "Kayıtlar yalnızca bu cihazda saklanır; kamera görüntüsü veya özellik vektörü kaydedilmez. " +
+                "Öğrenmeye eklenmiş hatalı bir kaydı silmek, ilgili örneği iki göz belleğinden de geri alır.",
             color = palette.muted,
             style = MaterialTheme.typography.bodySmall
         )
         if (entries.isNotEmpty()) {
             TextButton(onClick = {
+                entries.filter { it.learned }.forEach { entry ->
+                    entry.learningElapsedMs?.let { identityEngine.undoLearning(it) }
+                }
                 repository.clear()
                 entries = emptyList()
+                notice = "Günlük temizlendi. Bellekte bulunan öğrenme örnekleri de geri alındı."
             }) { Text("Tüm kayıtları sil", color = Color(0xFFFF9A90)) }
         }
+        notice?.let { Text(it, color = palette.secondary, style = MaterialTheme.typography.bodySmall) }
         if (entries.isEmpty()) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Text("Henüz karar kaydı yok.", color = palette.muted)
@@ -525,8 +534,18 @@ private fun IapLearningLogScreen(
             ) {
                 items(entries, key = { it.id }) { entry ->
                     DecisionLogCard(entry = entry, onDelete = {
+                        val rolledBack = entry.learningElapsedMs?.let {
+                            identityEngine.undoLearning(it)
+                        } ?: !entry.learned
                         repository.delete(entry.id)
                         entries = entries.filterNot { it.id == entry.id }
+                        notice = if (entry.learned && !rolledBack) {
+                            "Kayıt silindi; örnek bellekte bulunamadığı için geri alma uygulanmadı."
+                        } else if (entry.learned) {
+                            "Kayıt ve iki göze eklenmiş öğrenme örneği silindi."
+                        } else {
+                            "Karar kaydı silindi."
+                        }
                     })
                 }
             }
@@ -691,7 +710,8 @@ private fun IapTestScreen(
                                         leftQuality = left?.qualityScore ?: 0f,
                                         rightQuality = right?.qualityScore ?: 0f,
                                         learned = evaluation.learned,
-                                        reason = quality.messageTr
+                                        reason = quality.messageTr,
+                                        learningElapsedMs = evaluation.learningElapsedMs
                                     )
                                 )
                                 lastLoggedSignature = signature
