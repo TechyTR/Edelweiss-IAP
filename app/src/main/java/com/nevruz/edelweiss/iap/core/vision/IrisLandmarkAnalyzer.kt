@@ -31,6 +31,29 @@ data class IrisEyePoint(
     val side: Int = if (x < 0.5f) 0 else 1
 )
 
+/**
+ * Lightweight geometry from the already-running FaceLandmarker pass.
+ * It is a short-lived tracking cue only, never an identity template.
+ */
+data class FaceSupportGeometry(
+    val faceWidthRatio: Float,
+    val jawToFaceRatio: Float,
+    val faceAspectRatio: Float,
+    val eyeSpanToFaceRatio: Float,
+    val chinPositionY: Float
+) {
+    fun resembles(other: FaceSupportGeometry): Boolean {
+        val widthDelta = kotlin.math.abs(faceWidthRatio - other.faceWidthRatio)
+        val jawDelta = kotlin.math.abs(jawToFaceRatio - other.jawToFaceRatio)
+        val aspectDelta = kotlin.math.abs(faceAspectRatio - other.faceAspectRatio)
+        val eyeDelta = kotlin.math.abs(eyeSpanToFaceRatio - other.eyeSpanToFaceRatio)
+        val chinDelta = kotlin.math.abs(chinPositionY - other.chinPositionY)
+        // Broad tolerances account for small pose and camera-distance changes.
+        return widthDelta < 0.12f && jawDelta < 0.14f &&
+            aspectDelta < 0.18f && eyeDelta < 0.12f && chinDelta < 0.12f
+    }
+}
+
 data class IrisFrameResult(
     // Sorted by image X coordinate: eyes[0] is image-left, eyes[1] image-right.
     // Each side keeps its own descriptor and image-quality measurements.
@@ -41,7 +64,8 @@ data class IrisFrameResult(
     val averageLuma: Int,
     val lumaQualityScore: Float,
     val singleEyeMode: Boolean = false,
-    val lumaStdDev: Float = 0f
+    val lumaStdDev: Float = 0f,
+    val faceSupport: FaceSupportGeometry? = null
 )
 
 private data class LumaStats(val mean: Int, val standardDeviation: Float)
@@ -140,7 +164,8 @@ class IrisLandmarkAnalyzer(
                             averageLuma = luma.mean,
                             lumaQualityScore = eyeQuality,
                             singleEyeMode = eyes.size == 1,
-                            lumaStdDev = luma.standardDeviation
+                            lumaStdDev = luma.standardDeviation,
+                            faceSupport = face?.let { extractFaceSupport(it) }
                         )
                     )
                 }
@@ -153,6 +178,34 @@ class IrisLandmarkAnalyzer(
             bitmap?.recycle()
             imageProxy.close()
         }
+    }
+
+    private fun extractFaceSupport(landmarks: List<NormalizedLandmark>): FaceSupportGeometry? {
+        if (landmarks.size < 455) return null
+        fun point(index: Int): Pair<Float, Float>? {
+            val item = landmarks.getOrNull(index) ?: return null
+            val x = item.x()
+            val y = item.y()
+            return if (x.isFinite() && y.isFinite()) x to y else null
+        }
+        fun distance(a: Pair<Float, Float>?, b: Pair<Float, Float>?): Float? {
+            if (a == null || b == null) return null
+            return hypot(a.first - b.first, a.second - b.second)
+        }
+
+        val faceWidth = distance(point(234), point(454)) ?: return null
+        val jawWidth = distance(point(172), point(397)) ?: return null
+        val faceHeight = distance(point(10), point(152)) ?: return null
+        val eyeSpan = distance(point(33), point(263)) ?: return null
+        val chin = point(152) ?: return null
+        if (faceWidth <= 0.001f || faceHeight <= 0.001f) return null
+        return FaceSupportGeometry(
+            faceWidthRatio = faceWidth,
+            jawToFaceRatio = jawWidth / faceWidth,
+            faceAspectRatio = faceHeight / faceWidth,
+            eyeSpanToFaceRatio = eyeSpan / faceWidth,
+            chinPositionY = chin.second
+        )
     }
 
     private fun irisPoint(
