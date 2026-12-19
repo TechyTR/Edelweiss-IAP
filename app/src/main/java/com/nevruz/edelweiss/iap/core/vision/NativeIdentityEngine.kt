@@ -19,10 +19,21 @@ data class IdentityEvaluation(
  * Enrollment is explicit and uses multiple quality-qualified paired samples.
  * The current RGB descriptor is experimental, not a validated iris biometric.
  */
-class NativeIdentityEngine : AutoCloseable {
+class NativeIdentityEngine(
+    private val memoryStore: IdentityMemoryStore? = null
+) : AutoCloseable {
     private val stateHandle = NativeBridge.identityEngineCreate(32)
-    private val leftHandle = NativeBridge.identityEngineCreate(32)
-    private val rightHandle = NativeBridge.identityEngineCreate(32)
+    private var leftHandle = NativeBridge.identityEngineCreate(32)
+    private var rightHandle = NativeBridge.identityEngineCreate(32)
+
+    private var leftBase: FloatArray? = null
+    private var rightBase: FloatArray? = null
+    private var enrolledAtEpochMs: Long = 0L
+    private val learnedPairs = mutableListOf<StoredLearningPair>()
+
+    init {
+        restorePersistentMemory()
+    }
 
     var isEnrolled: Boolean = false
         private set
@@ -97,6 +108,11 @@ class NativeIdentityEngine : AutoCloseable {
         if (leftAccepted && rightAccepted) {
             isEnrolled = true
             isCollectingEnrollment = false
+            leftBase = leftMean.copyOf()
+            rightBase = rightMean.copyOf()
+            enrolledAtEpochMs = System.currentTimeMillis()
+            learnedPairs.clear()
+            persistMemory()
             leftEnrollmentSamples.clear()
             rightEnrollmentSamples.clear()
             enrollmentSampleCount = 0
@@ -170,9 +186,24 @@ class NativeIdentityEngine : AutoCloseable {
             val learnedRight = NativeBridge.identityEngineLearn(
                 rightHandle, now, rightFeature, right.qualityScore, environmentCode
             )
-            learned = learnedLeft && learnedRight
-            if (learned) {
-                learningElapsedMs = now
+            if (learnedLeft && learnedRight) {
+                val pair = StoredLearningPair(
+                    runtimeTimestampMs = now,
+                    createdAtEpochMs = System.currentTimeMillis(),
+                    left = leftFeature.copyOf(),
+                    right = rightFeature.copyOf()
+                )
+                learnedPairs += pair
+                while (learnedPairs.size > MAX_LEARNED_PAIRS) learnedPairs.removeAt(0)
+                val saved = runCatching { persistMemory() }.isSuccess
+                if (saved) {
+                    learned = true
+                    learningElapsedMs = now
+                } else {
+                    learnedPairs.removeAll { it.runtimeTimestampMs == now }
+                    NativeBridge.identityEngineRemoveLearned(leftHandle, now)
+                    NativeBridge.identityEngineRemoveLearned(rightHandle, now)
+                }
             } else {
                 // Never leave a one-sided sample behind if the paired update failed.
                 if (learnedLeft) NativeBridge.identityEngineRemoveLearned(leftHandle, now)
@@ -195,9 +226,79 @@ class NativeIdentityEngine : AutoCloseable {
     @Synchronized
     fun undoLearning(elapsedMs: Long): Boolean {
         if (elapsedMs <= 0L || leftHandle == 0L || rightHandle == 0L) return false
-        val leftRemoved = NativeBridge.identityEngineRemoveLearned(leftHandle, elapsedMs)
-        val rightRemoved = NativeBridge.identityEngineRemoveLearned(rightHandle, elapsedMs)
-        return leftRemoved && rightRemoved
+        val index = learnedPairs.indexOfFirst { it.runtimeTimestampMs == elapsedMs }
+        if (index < 0) return false
+        learnedPairs.removeAt(index)
+        return runCatching {
+            rebuildEyeMemories()
+            persistMemory()
+            true
+        }.getOrElse {
+            false
+        }
+    }
+
+    @Synchronized
+    fun clearPersistentIdentity(): Boolean {
+        learnedPairs.clear()
+        leftBase = null
+        rightBase = null
+        enrolledAtEpochMs = 0L
+        isEnrolled = false
+        return runCatching {
+            memoryStore?.clear()
+            rebuildEyeMemories()
+            true
+        }.getOrDefault(false)
+    }
+
+    private fun restorePersistentMemory() {
+        val snapshot = runCatching { memoryStore?.load() }.getOrNull() ?: return
+        leftBase = snapshot.leftBase.copyOf()
+        rightBase = snapshot.rightBase.copyOf()
+        enrolledAtEpochMs = snapshot.enrolledAtEpochMs
+        learnedPairs.clear()
+        learnedPairs.addAll(snapshot.learnedPairs)
+        if (rebuildEyeMemories()) {
+            isEnrolled = true
+        } else {
+            learnedPairs.clear()
+            leftBase = null
+            rightBase = null
+            memoryStore?.clear()
+        }
+    }
+
+    private fun rebuildEyeMemories(): Boolean {
+        if (leftHandle != 0L) NativeBridge.identityEngineDestroy(leftHandle)
+        if (rightHandle != 0L) NativeBridge.identityEngineDestroy(rightHandle)
+        leftHandle = NativeBridge.identityEngineCreate(32)
+        rightHandle = NativeBridge.identityEngineCreate(32)
+        val leftSeed = leftBase
+        val rightSeed = rightBase
+        if (leftSeed == null || rightSeed == null) return true
+        if (!NativeBridge.identityEngineEnroll(leftHandle, leftSeed) ||
+            !NativeBridge.identityEngineEnroll(rightHandle, rightSeed)
+        ) return false
+        for (pair in learnedPairs) {
+            if (!NativeBridge.identityEngineEnroll(leftHandle, pair.left) ||
+                !NativeBridge.identityEngineEnroll(rightHandle, pair.right)
+            ) return false
+        }
+        return true
+    }
+
+    private fun persistMemory() {
+        val left = leftBase ?: return
+        val right = rightBase ?: return
+        memoryStore?.save(
+            IdentityMemorySnapshot(
+                enrolledAtEpochMs = enrolledAtEpochMs,
+                leftBase = left,
+                rightBase = right,
+                learnedPairs = learnedPairs.toList()
+            )
+        )
     }
 
     @Synchronized
@@ -256,5 +357,6 @@ class NativeIdentityEngine : AutoCloseable {
         private const val ENROLLMENT_QUALITY_MIN = 0.30f
         private const val LEARNING_QUALITY_MIN = 0.42f
         private const val MIN_ENROLLMENT_STABILITY = 0.70f
+        private const val MAX_LEARNED_PAIRS = 31
     }
 }
