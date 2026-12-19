@@ -35,10 +35,15 @@ import com.nevruz.edelweiss.iap.core.vision.IrisCaptureQuality
 import com.nevruz.edelweiss.iap.core.vision.IrisCaptureQualityEvaluator
 import com.nevruz.edelweiss.iap.core.vision.IrisFrameResult
 import com.nevruz.edelweiss.iap.core.vision.NativeIdentityEngine
+import com.nevruz.edelweiss.iap.core.vision.DecisionLogEntry
+import com.nevruz.edelweiss.iap.core.vision.DecisionLogRepository
+import java.text.SimpleDateFormat
+import java.util.Date
 import java.util.Locale
-import kotlin.math.sqrt
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 
-private enum class IapPage { HOME, TEST, IRIS_ID, PRIVACY, SETTINGS, THEMES }
+private enum class IapPage { HOME, TEST, IRIS_ID, PRIVACY, SETTINGS, THEMES, LOG }
 
 private data class IapPalette(
     val background: Color,
@@ -92,6 +97,8 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         setContent {
             val identityEngine = remember { NativeIdentityEngine() }
+            val decisionLog = remember { DecisionLogRepository(this@MainActivity) }
+            var logRevision by remember { mutableIntStateOf(0) }
             var page by remember { mutableStateOf(IapPage.HOME) }
             var enrolled by remember { mutableStateOf(identityEngine.isEnrolled) }
             var privacyEnabled by remember { mutableStateOf(true) }
@@ -128,16 +135,23 @@ class MainActivity : ComponentActivity() {
                     )
                     IapPage.TEST -> IapTestScreen(
                         identityEngine = identityEngine,
+                        logRepository = decisionLog,
+                        onLogChanged = { logRevision++ },
                         onBack = { page = IapPage.HOME },
                         onSettings = { page = IapPage.SETTINGS },
                         onEnrollmentChanged = { enrolled = it }
+                    )
+                    IapPage.LOG -> IapLearningLogScreen(
+                        repository = decisionLog,
+                        refreshVersion = logRevision,
+                        onBack = { page = IapPage.HOME }
                     )
                     IapPage.IRIS_ID -> IapInfoScreen(
                         title = "Iris ID",
                         onBack = { page = IapPage.HOME }
                     ) {
                         Text(
-                            if (enrolled) "Bu oturumda bir Iris ID örneği kaydedildi."
+                            if (enrolled) "Bu oturumda iki göz için ayrı Iris ID profilleri kaydedildi."
                             else "Henüz Iris ID kaydı yok.",
                             color = palette.text,
                             style = MaterialTheme.typography.titleMedium
@@ -309,12 +323,22 @@ private fun IapHomeScreen(
                 .fillMaxWidth(0.90f).height(h * 0.08f)
         ) { onNavigate(IapPage.PRIVACY) }
 
-        MenuCard(
-            title = "Temalar",
-            statusColor = palette.secondary,
+        Row(
             modifier = Modifier.align(Alignment.TopCenter).offset(y = h * 0.755f)
-                .fillMaxWidth(0.90f).height(h * 0.075f)
-        ) { onNavigate(IapPage.THEMES) }
+                .fillMaxWidth(0.90f).height(h * 0.075f),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            MiniMenuCard(
+                title = "Öğrenme Günlüğü",
+                modifier = Modifier.weight(1.25f).fillMaxHeight(),
+                onClick = { onNavigate(IapPage.LOG) }
+            )
+            MiniMenuCard(
+                title = "Temalar",
+                modifier = Modifier.weight(0.75f).fillMaxHeight(),
+                onClick = { onNavigate(IapPage.THEMES) }
+            )
+        }
 
         MenuCard(
             title = "Ayarlar",
@@ -438,8 +462,134 @@ private fun ActionButton(text: String, onClick: () -> Unit) {
 }
 
 @Composable
+private fun MiniMenuCard(
+    title: String,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    val palette = LocalIapPalette.current
+    Row(
+        modifier.clip(RoundedCornerShape(17.dp))
+            .background(palette.card)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Text(title, color = palette.text, fontSize = 14.sp, maxLines = 1)
+        Box(Modifier.size(9.dp).clip(CircleShape).background(palette.secondary))
+    }
+}
+
+@Composable
+private fun IapLearningLogScreen(
+    repository: DecisionLogRepository,
+    refreshVersion: Int,
+    onBack: () -> Unit
+) {
+    val palette = LocalIapPalette.current
+    var entries by remember { mutableStateOf(repository.readAll()) }
+
+    LaunchedEffect(refreshVersion) { entries = repository.readAll() }
+
+    Column(
+        Modifier.fillMaxSize().background(palette.background).padding(20.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            TextButton(onClick = onBack) { Text("‹  Ana Menü", color = palette.muted) }
+            Spacer(Modifier.weight(1f))
+            Text(entries.size.toString() + "/250", color = palette.muted, style = MaterialTheme.typography.labelMedium)
+        }
+        Text("Öğrenme Günlüğü", color = palette.text, fontSize = 28.sp, fontWeight = FontWeight.Medium)
+        Text(
+            "Motorun kararları, iki gözün ayrı skorları ve öğrenme olayları burada tutulur. " +
+                "Kayıtlar yalnızca bu cihazda saklanır; kamera görüntüsü veya özellik vektörü kaydedilmez.",
+            color = palette.muted,
+            style = MaterialTheme.typography.bodySmall
+        )
+        if (entries.isNotEmpty()) {
+            TextButton(onClick = {
+                repository.clear()
+                entries = emptyList()
+            }) { Text("Tüm kayıtları sil", color = Color(0xFFFF9A90)) }
+        }
+        if (entries.isEmpty()) {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Text("Henüz karar kaydı yok.", color = palette.muted)
+            }
+        } else {
+            LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                items(entries, key = { it.id }) { entry ->
+                    DecisionLogCard(entry = entry, onDelete = {
+                        repository.delete(entry.id)
+                        entries = entries.filterNot { it.id == entry.id }
+                    })
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DecisionLogCard(entry: DecisionLogEntry, onDelete: () -> Unit) {
+    val palette = LocalIapPalette.current
+    val formatter = remember { SimpleDateFormat("dd.MM.yyyy HH:mm:ss", Locale.getDefault()) }
+    val decisionText = when (entry.decision) {
+        NativeIdentityEngine.DECISION_USER -> "USER"
+        NativeIdentityEngine.DECISION_STRANGER -> "STRANGER"
+        else -> "UNKNOWN"
+    }
+    val leftText = when (entry.leftDecision) {
+        NativeIdentityEngine.DECISION_USER -> "USER"
+        NativeIdentityEngine.DECISION_STRANGER -> "STRANGER"
+        else -> "UNKNOWN"
+    }
+    val rightText = when (entry.rightDecision) {
+        NativeIdentityEngine.DECISION_USER -> "USER"
+        NativeIdentityEngine.DECISION_STRANGER -> "STRANGER"
+        else -> "UNKNOWN"
+    }
+    val leftSim = entry.leftSimilarity?.let { String.format(Locale.US, "%.2f", it) } ?: "—"
+    val rightSim = entry.rightSimilarity?.let { String.format(Locale.US, "%.2f", it) } ?: "—"
+    Column(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp))
+            .background(palette.card).padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(decisionText, color = palette.text, fontWeight = FontWeight.SemiBold)
+            Spacer(Modifier.weight(1f))
+            Text(formatter.format(Date(entry.timestampMs)), color = palette.muted, style = MaterialTheme.typography.labelSmall)
+        }
+        Text("Sol göz: " + leftText + "  ·  Sağ göz: " + rightText, color = palette.text, style = MaterialTheme.typography.bodySmall)
+        Text("Benzerlik: sol " + leftSim + " / sağ " + rightSim, color = palette.muted, style = MaterialTheme.typography.bodySmall)
+        Text(
+            "Kalite: sol " + String.format(Locale.US, "%.2f", entry.leftQuality) +
+                " / sağ " + String.format(Locale.US, "%.2f", entry.rightQuality),
+            color = palette.muted,
+            style = MaterialTheme.typography.bodySmall
+        )
+        Text(
+            if (entry.learned) "Öğrenme belleğine örnek eklendi." else "Öğrenme belleğine örnek eklenmedi.",
+            color = if (entry.learned) Color(0xFF8CE6A8) else palette.muted,
+            style = MaterialTheme.typography.labelSmall
+        )
+        Text(entry.reason, color = palette.muted, style = MaterialTheme.typography.bodySmall)
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+            TextButton(onClick = onDelete) { Text("Kaydı sil", color = Color(0xFFFF9A90)) }
+        }
+    }
+}
+
+@Composable
 private fun IapTestScreen(
     identityEngine: NativeIdentityEngine,
+    logRepository: DecisionLogRepository,
+    onLogChanged: () -> Unit,
     onBack: () -> Unit,
     onSettings: () -> Unit,
     onEnrollmentChanged: (Boolean) -> Unit
@@ -454,10 +604,12 @@ private fun IapTestScreen(
     }
     var cameraError by remember { mutableStateOf<String?>(null) }
     var frameStatus by remember { mutableStateOf("Kamera henüz başlatılmadı.") }
-    var latestFeature by remember { mutableStateOf<FloatArray?>(null) }
-    var canEnroll by remember { mutableStateOf(false) }
     var enrolled by remember { mutableStateOf(identityEngine.isEnrolled) }
+    var isCollecting by remember { mutableStateOf(identityEngine.isCollectingEnrollment) }
+    var enrollmentProgress by remember { mutableIntStateOf(identityEngine.enrollmentSampleCount) }
     var identityStatus by remember { mutableStateOf("UNKNOWN · Iris ID kaydı bekleniyor.") }
+    var lastLoggedSignature by remember { mutableStateOf("") }
+    var lastLoggedAt by remember { mutableLongStateOf(0L) }
     val activity = androidx.compose.ui.platform.LocalContext.current as ComponentActivity
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -466,9 +618,7 @@ private fun IapTestScreen(
         cameraError = if (granted) null else "Kamera izni verilmedi."
     }
 
-    BoxWithConstraints(
-        Modifier.fillMaxSize().background(palette.testBackground)
-    ) {
+    BoxWithConstraints(Modifier.fillMaxSize().background(palette.testBackground)) {
         val h = maxHeight
         Column(
             Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 10.dp),
@@ -482,12 +632,7 @@ private fun IapTestScreen(
                 verticalArrangement = Arrangement.Center
             ) {
                 Text("Durum raporu", color = palette.text, style = MaterialTheme.typography.titleMedium)
-                Text(
-                    frameStatus,
-                    color = palette.muted,
-                    style = MaterialTheme.typography.bodySmall,
-                    maxLines = 4
-                )
+                Text(frameStatus, color = palette.muted, style = MaterialTheme.typography.bodySmall, maxLines = 5)
                 Text(
                     identityStatus,
                     color = when {
@@ -510,38 +655,69 @@ private fun IapTestScreen(
                         modifier = Modifier.fillMaxSize(),
                         onIrisFrame = { frame: IrisFrameResult ->
                             val quality = IrisCaptureQualityEvaluator.evaluate(frame)
-                            val feature = averageFeatureVectors(frame.eyes.mapNotNull { it.rgbFeature })
-                            val decision = if (identityEngine.isEnrolled) {
-                                identityEngine.evaluate(
-                                    faceCount = frame.faceCount,
-                                    eyeCount = frame.eyes.size,
-                                    quality = frame.lumaQualityScore,
-                                    featureVector = feature
-                                )
-                            } else NativeIdentityEngine.DECISION_UNKNOWN
+                            val left = frame.eyes.firstOrNull { it.side == 0 }
+                            val right = frame.eyes.firstOrNull { it.side == 1 }
 
-                            val label = when (decision) {
-                                NativeIdentityEngine.DECISION_USER -> "USER · deneysel eşleşme"
-                                NativeIdentityEngine.DECISION_STRANGER -> "STRANGER · deneysel eşleşme"
-                                else -> if (identityEngine.isEnrolled) "UNKNOWN · güvenilir eşleşme yok"
-                                    else "UNKNOWN · önce Iris ID kaydet"
+                            val count = if (identityEngine.isCollectingEnrollment) {
+                                identityEngine.collectEnrollmentFrame(left, right)
+                            } else identityEngine.enrollmentSampleCount
+
+                            val evaluation = identityEngine.evaluate(frame)
+                            val label = when (evaluation.decision) {
+                                NativeIdentityEngine.DECISION_USER -> "USER · deneysel iki-göz eşleşmesi"
+                                NativeIdentityEngine.DECISION_STRANGER -> "STRANGER · deneysel iki-göz ayrımı"
+                                else -> if (identityEngine.isEnrolled) "UNKNOWN · güvenilir karar yok"
+                                    else "UNKNOWN · Iris ID kaydı bekleniyor"
                             }
-                            val diameter = frame.eyes.maxOfOrNull { it.diameterPx }
+
+                            val now = System.currentTimeMillis()
+                            val signature = evaluation.decision.toString() + ":" +
+                                evaluation.leftDecision.toString() + ":" + evaluation.rightDecision.toString()
+                            val shouldLog = identityEngine.isEnrolled && (
+                                signature != lastLoggedSignature ||
+                                    now - lastLoggedAt >= 5_000L ||
+                                    evaluation.learned
+                                )
+                            if (shouldLog) {
+                                logRepository.add(
+                                    DecisionLogEntry(
+                                        id = "",
+                                        timestampMs = now,
+                                        decision = evaluation.decision,
+                                        leftDecision = evaluation.leftDecision,
+                                        rightDecision = evaluation.rightDecision,
+                                        leftSimilarity = evaluation.leftSimilarity,
+                                        rightSimilarity = evaluation.rightSimilarity,
+                                        leftQuality = left?.qualityScore ?: 0f,
+                                        rightQuality = right?.qualityScore ?: 0f,
+                                        learned = evaluation.learned,
+                                        reason = quality.messageTr
+                                    )
+                                )
+                                lastLoggedSignature = signature
+                                lastLoggedAt = now
+                            }
+
+                            val leftQuality = left?.let { String.format(Locale.US, "%.2f", it.qualityScore) } ?: "yok"
+                            val rightQuality = right?.let { String.format(Locale.US, "%.2f", it.qualityScore) } ?: "yok"
+                            val leftDiameter = left?.let { String.format(Locale.US, "%.1f", it.diameterPx) } ?: "—"
+                            val rightDiameter = right?.let { String.format(Locale.US, "%.1f", it.diameterPx) } ?: "—"
+                            val qualityLine = quality.messageTr +
+                                "\nYüz referansı: " + frame.faceCount + " · Göz ROI: " + frame.eyes.size +
+                                "\nSol göz kalite: " + leftQuality + " · Sağ göz kalite: " + rightQuality +
+                                "\nSol/sağ iris çapı: " + leftDiameter + " / " + rightDiameter + " px" +
+                                "\nKare: " + frame.frameWidth + "×" + frame.frameHeight
+
                             activity.runOnUiThread {
-                                latestFeature = feature
-                                canEnroll = quality == IrisCaptureQuality.READY &&
-                                    feature != null && frame.eyes.size == 2
+                                enrollmentProgress = count
+                                isCollecting = identityEngine.isCollectingEnrollment
+                                frameStatus = qualityLine
+                                identityStatus = if (isCollecting) {
+                                    "Iris ID örnekleri toplanıyor · " + count + "/10"
+                                } else label
                                 enrolled = identityEngine.isEnrolled
                                 onEnrollmentChanged(enrolled)
-                                identityStatus = label
-                                frameStatus = buildString {
-                                    append(quality.messageTr)
-                                    append("\nYüz: ${frame.faceCount} · Göz noktası: ${frame.eyes.size}")
-                                    if (diameter != null) append("\nEn büyük tahmini iris çapı: ${"%.1f".format(Locale.US, diameter)} px")
-                                    append("\nOrtalama parlaklık: ${frame.averageLuma}/255")
-                                    append("\nKare kontrastı (std. sapma): ${"%.1f".format(Locale.US, frame.lumaStdDev)}")
-                                    append("\nKare: ${frame.frameWidth}×${frame.frameHeight}")
-                                }
+                                if (shouldLog) onLogChanged()
                                 cameraError = null
                             }
                         },
@@ -574,15 +750,38 @@ private fun IapTestScreen(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    ActionButton(if (enrolled) "Iris ID örneği ekle" else "Iris ID kaydet") {
-                        val feature = latestFeature
-                        if (canEnroll && feature != null && identityEngine.enroll(feature)) {
-                            enrolled = true
-                            onEnrollmentChanged(true)
-                            identityStatus = "USER · Iris ID oturum profili kaydedildi"
-                        } else {
-                            identityStatus = "UNKNOWN · kayıt için iki göz net ve kararlı görünmeli"
+                    if (!enrolled) {
+                        ActionButton(if (isCollecting) "10 örnekten Iris ID oluştur" else "Iris ID kaydını başlat") {
+                            if (!isCollecting) {
+                                identityEngine.beginEnrollment()
+                                isCollecting = true
+                                enrollmentProgress = 0
+                                identityStatus = "Iris ID örnekleri toplanıyor · 0/10"
+                            } else if (identityEngine.finishEnrollment()) {
+                                enrolled = true
+                                isCollecting = false
+                                enrollmentProgress = 0
+                                onEnrollmentChanged(true)
+                                identityStatus = "USER · sol ve sağ göz profilleri kaydedildi"
+                            } else {
+                                identityStatus = "Kayıt tamamlanamadı · iki gözden 10 kaliteli örnek gerekli (" +
+                                    enrollmentProgress + "/10)"
+                            }
                         }
+                        if (isCollecting) {
+                            TextButton(onClick = {
+                                identityEngine.cancelEnrollment()
+                                isCollecting = false
+                                enrollmentProgress = 0
+                                identityStatus = "UNKNOWN · Iris ID kaydı iptal edildi"
+                            }) { Text("Kaydı iptal et", color = palette.muted) }
+                        }
+                    } else {
+                        Text(
+                            "Iris ID: sol ve sağ göz için ayrı oturum profili etkin.",
+                            color = palette.text,
+                            style = MaterialTheme.typography.labelMedium
+                        )
                     }
                     Text(
                         "RGB tanımlayıcı deneysel görsel profildir; doğrulanmış iris biyometrisi değildir.",
@@ -618,20 +817,4 @@ private fun IapTestScreen(
             )
         }
     }
-}
-
-private fun averageFeatureVectors(vectors: List<FloatArray>): FloatArray? {
-    if (vectors.isEmpty()) return null
-    val dimension = vectors.first().size
-    if (dimension == 0 || vectors.any { it.size != dimension }) return null
-    val result = FloatArray(dimension)
-    for (vector in vectors) {
-        for (index in vector.indices) result[index] += vector[index] / vectors.size
-    }
-    var normSquared = 0.0
-    for (value in result) normSquared += value.toDouble() * value.toDouble()
-    if (normSquared <= 1e-12) return null
-    val inverseNorm = (1.0 / sqrt(normSquared)).toFloat()
-    for (index in result.indices) result[index] *= inverseNorm
-    return result
 }
