@@ -23,6 +23,7 @@ set_target_properties(iap_identity_core PROPERTIES IMPORTED_LOCATION "${RUST_IDE
 
 find_library(log-lib log REQUIRED)
 find_library(android-lib android REQUIRED)
+find_library(jnigraphics-lib jnigraphics REQUIRED)
 find_library(dl-lib dl)
 find_library(m-lib m)
 find_library(cxx-lib c++_static)
@@ -31,6 +32,7 @@ target_link_libraries(iap_vision PRIVATE
     iap_identity_core
     ${log-lib}
     ${android-lib}
+    ${jnigraphics-lib}
     ${dl-lib}
     ${m-lib}
     ${cxx-lib}
