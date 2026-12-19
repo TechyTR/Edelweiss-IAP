@@ -681,7 +681,7 @@ private fun IapTestScreen(
                             val right = frame.eyes.firstOrNull { it.side == 1 }
 
                             val count = if (identityEngine.isCollectingEnrollment) {
-                                identityEngine.collectEnrollmentFrame(left, right)
+                                identityEngine.collectEnrollmentFrame(frame)
                             } else identityEngine.enrollmentSampleCount
 
                             val evaluation = identityEngine.evaluate(frame)
