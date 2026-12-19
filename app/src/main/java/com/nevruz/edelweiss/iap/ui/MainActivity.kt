@@ -16,10 +16,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.staticCompositionLocalOf
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.border
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -137,13 +137,13 @@ class MainActivity : ComponentActivity() {
                         Text(
                             if (enrolled) "Bu oturumda bir Iris ID örneği kaydedildi."
                             else "Henüz Iris ID kaydı yok.",
-                            color = Color(0xFFE5E5E5),
+                            color = palette.text,
                             style = MaterialTheme.typography.titleMedium
                         )
                         Text(
                             "Kayıt ve eşleşme şu anda deneysel RGB görsel tanımlayıcıyla çalışır. " +
                                 "Bu sürüm doğrulanmış iris biyometrisi veya güvenlik kimlik doğrulaması değildir.",
-                            color = Color(0xFFB5B5B5)
+                            color = palette.muted
                         )
                         ActionButton("Test ekranında Iris ID kaydet") { page = IapPage.TEST }
                     }
@@ -154,7 +154,7 @@ class MainActivity : ComponentActivity() {
                         Text(
                             "Kamera yalnızca Test ekranını açıp izin verdiğinde çalışır. " +
                                 "Bu prototip arka planda gizlice kamera kullanmaz.",
-                            color = Color(0xFFB5B5B5)
+                            color = palette.muted
                         )
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -170,7 +170,7 @@ class MainActivity : ComponentActivity() {
                         Text(
                             if (privacyEnabled) "Etkin · yerel ve kullanıcı kontrollü çalışma"
                             else "Kapalı · kamera yine yalnızca Test ekranında başlatılır",
-                            color = Color(0xFF9F9F9F)
+                            color = palette.muted
                         )
                     }
                     IapPage.THEMES -> IapThemeScreen(
@@ -188,10 +188,10 @@ class MainActivity : ComponentActivity() {
                         onBack = { page = IapPage.HOME }
                     ) {
                         Text("Iris Analyzer Privacy · 1.0", color = Color.White)
-                        Text("Developed by Nevruz / Weiss2X", color = Color(0xFF718ED7))
+                        Text("Developed by Nevruz / Weiss2X", color = palette.secondary)
                         Text(
                             "Arayüz IAP UI tasarımına göre düzenlendi. Analiz özellikleri prototip aşamasındadır.",
-                            color = Color(0xFFB5B5B5)
+                            color = palette.muted
                         )
                     }
                 }
@@ -282,7 +282,7 @@ private fun IapHomeScreen(
         Text(
             "Developed by Nevruz / Weiss2X",
             modifier = Modifier.align(Alignment.TopCenter).offset(y = h * 0.153f),
-            color = Color(0xFF718ED7),
+            color = palette.secondary,
             fontSize = 12.sp
         )
 
@@ -345,15 +345,15 @@ private fun IapHomeScreen(
                     lineTo(size.width * 0.20f, size.height * 0.46f)
                     close()
                 }
-                drawPath(p, Color(0xFF9F9F9F))
+                drawPath(p, palette.muted)
             }
-            Text("Ana Menü", color = Color(0xFF9F9F9F), fontSize = 22.sp)
+            Text("Ana Menü", color = palette.muted, fontSize = 22.sp)
             Canvas(
                 Modifier.size(38.dp).clickable { onNavigate(IapPage.SETTINGS) }
             ) {
                 val center = Offset(size.width / 2f, size.height / 2f)
-                drawCircle(Color(0xFF9F9F9F), radius = size.minDimension * 0.34f, center = center, style = Stroke(3.dp.toPx()))
-                drawCircle(Color(0xFF9F9F9F), radius = size.minDimension * 0.11f, center = center)
+                drawCircle(palette.muted, radius = size.minDimension * 0.34f, center = center, style = Stroke(3.dp.toPx()))
+                drawCircle(palette.muted, radius = size.minDimension * 0.11f, center = center)
                 for (i in 0 until 8) {
                     val angle = i * (Math.PI / 4.0)
                     val start = Offset(
@@ -364,7 +364,7 @@ private fun IapHomeScreen(
                         center.x + kotlin.math.cos(angle).toFloat() * size.minDimension * 0.46f,
                         center.y + kotlin.math.sin(angle).toFloat() * size.minDimension * 0.46f
                     )
-                    drawLine(Color(0xFF9F9F9F), start, end, strokeWidth = 3.dp.toPx(), cap = StrokeCap.Round)
+                    drawLine(palette.muted, start, end, strokeWidth = 3.dp.toPx(), cap = StrokeCap.Round)
                 }
             }
         }
@@ -382,6 +382,7 @@ private fun MenuCard(
     Box(
         modifier = modifier.clip(RoundedCornerShape(19.dp))
             .background(if (palette.glass) palette.card.copy(alpha = 0.78f) else palette.card)
+            .then(if (palette.glass) Modifier.border(1.dp, Color.White.copy(alpha = 0.18f), RoundedCornerShape(19.dp)) else Modifier)
             .clickable(onClick = onClick)
             .padding(horizontal = 20.dp),
         contentAlignment = Alignment.CenterStart
@@ -416,8 +417,8 @@ private fun IapInfoScreen(
         Modifier.fillMaxSize().background(palette.background).padding(24.dp),
         verticalArrangement = Arrangement.spacedBy(20.dp)
     ) {
-        TextButton(onClick = onBack) { Text("‹  Ana Menü", color = Color(0xFF9F9F9F)) }
-        Text(title, color = Color.White, fontSize = 30.sp)
+        TextButton(onClick = onBack) { Text("‹  Ana Menü", color = palette.muted) }
+        Text(title, color = palette.text, fontSize = 30.sp)
         content()
     }
 }
@@ -466,8 +467,8 @@ private fun IapTestScreen(
         Modifier.fillMaxSize().background(palette.background).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        TextButton(onClick = onBack) { Text("‹  Ana Menü", color = Color(0xFF9F9F9F)) }
-        Text("Test", color = Color.White, fontSize = 28.sp)
+        TextButton(onClick = onBack) { Text("‹  Ana Menü", color = palette.muted) }
+        Text("Test", color = palette.text, fontSize = 28.sp)
         if (cameraGranted) {
             Box(
                 Modifier.fillMaxWidth().weight(1f)
@@ -542,16 +543,16 @@ private fun IapTestScreen(
             }
             Text(
                 "Profil bu oturum boyunca bellekte tutulur. RGB tanımlayıcı doğrulanmış iris biyometrisi değildir; sonuçlar deneysel kabul edilmelidir.",
-                color = Color(0xFF9F9F9F),
+                color = palette.muted,
                 style = MaterialTheme.typography.bodySmall
             )
             TextButton(onClick = { cameraGranted = false }) {
-                Text("Kamerayı durdur", color = Color(0xFF9F9F9F))
+                Text("Kamerayı durdur", color = palette.muted)
             }
         } else {
             Text(
                 "Kamera analizi yalnızca Test ekranında ve sen başlattığında çalışır.",
-                color = Color(0xFFB5B5B5)
+                color = palette.muted
             )
             ActionButton("Kamerayı başlat") { permissionLauncher.launch(Manifest.permission.CAMERA) }
         }
