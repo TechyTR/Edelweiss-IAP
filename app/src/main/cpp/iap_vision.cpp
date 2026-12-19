@@ -26,7 +26,7 @@ NativeAdaptiveState g_state;
 
 extern "C"
 JNIEXPORT jstring JNICALL
-Java_com_nevruz_edelweiss_iap_core_1vision_NativeBridge_engineVersion(
+Java_com_nevruz_edelweiss_iap_core_vision_NativeBridge_engineVersion(
     JNIEnv* env, jobject /* thiz */
 ) {
     return env->NewStringUTF(kEngineVersion);
@@ -34,7 +34,7 @@ Java_com_nevruz_edelweiss_iap_core_1vision_NativeBridge_engineVersion(
 
 extern "C"
 JNIEXPORT jfloat JNICALL
-Java_com_nevruz_edelweiss_iap_core_1vision_NativeBridge_frameLumaQualityDirect(
+Java_com_nevruz_edelweiss_iap_core_vision_NativeBridge_frameLumaQualityDirect(
     JNIEnv* env, jobject /* thiz */, jobject yBuffer,
     jint width, jint height, jint rowStride, jint pixelStride, jint step
 ) {
@@ -75,7 +75,7 @@ Java_com_nevruz_edelweiss_iap_core_1vision_NativeBridge_frameLumaQualityDirect(
 
 extern "C"
 JNIEXPORT jboolean JNICALL
-Java_com_nevruz_edelweiss_iap_core_1vision_NativeBridge_yuv420ToRgbaDirect(
+Java_com_nevruz_edelweiss_iap_core_vision_NativeBridge_yuv420ToRgbaDirect(
     JNIEnv* env, jobject /* thiz */,
     jobject yBuf, jint yRowStride, jint yPixelStride,
     jobject uBuf, jint uRowStride, jint uPixelStride,
@@ -126,7 +126,7 @@ Java_com_nevruz_edelweiss_iap_core_1vision_NativeBridge_yuv420ToRgbaDirect(
 // Extracts an RGB radial/angular + color feature vector around a single eye center in RGBA buffer.
 extern "C"
 JNIEXPORT jfloatArray JNICALL
-Java_com_nevruz_edelweiss_iap_core_1vision_NativeBridge_extractRgbIrisFeature(
+Java_com_nevruz_edelweiss_iap_core_vision_NativeBridge_extractRgbIrisFeature(
     JNIEnv* env, jobject /* thiz */,
     jobject rgbaBuf, jint width, jint height,
     jfloat normCenterX, jfloat normCenterY, jfloat radiusPx
@@ -212,7 +212,7 @@ Java_com_nevruz_edelweiss_iap_core_1vision_NativeBridge_extractRgbIrisFeature(
 
 extern "C"
 JNIEXPORT jlong JNICALL
-Java_com_nevruz_edelweiss_iap_core_1vision_NativeBridge_stepAdaptivePollMs(
+Java_com_nevruz_edelweiss_iap_core_vision_NativeBridge_stepAdaptivePollMs(
     JNIEnv* /* env */, jobject /* thiz */,
     jlong elapsedMs, jint faceCount, jint irisPoints, jfloat qualityScore
 ) {
@@ -253,7 +253,7 @@ Java_com_nevruz_edelweiss_iap_core_1vision_NativeBridge_stepAdaptivePollMs(
 
 extern "C"
 JNIEXPORT jlong JNICALL
-Java_com_nevruz_edelweiss_iap_core_1vision_NativeBridge_identityEngineCreate(
+Java_com_nevruz_edelweiss_iap_core_vision_NativeBridge_identityEngineCreate(
     JNIEnv* /* env */, jobject /* thiz */, jint capacity
 ) {
     const size_t safe_capacity = capacity > 0 ? static_cast<size_t>(capacity) : 32U;
@@ -263,7 +263,7 @@ Java_com_nevruz_edelweiss_iap_core_1vision_NativeBridge_identityEngineCreate(
 
 extern "C"
 JNIEXPORT void JNICALL
-Java_com_nevruz_edelweiss_iap_core_1vision_NativeBridge_identityEngineDestroy(
+Java_com_nevruz_edelweiss_iap_core_vision_NativeBridge_identityEngineDestroy(
     JNIEnv* /* env */, jobject /* thiz */, jlong handle
 ) {
     auto* engine = reinterpret_cast<IapPrototypeEngine*>(handle);
@@ -272,7 +272,7 @@ Java_com_nevruz_edelweiss_iap_core_1vision_NativeBridge_identityEngineDestroy(
 
 extern "C"
 JNIEXPORT jboolean JNICALL
-Java_com_nevruz_edelweiss_iap_core_1vision_NativeBridge_identityEngineEnroll(
+Java_com_nevruz_edelweiss_iap_core_vision_NativeBridge_identityEngineEnroll(
     JNIEnv* env, jobject /* thiz */, jlong handle, jfloatArray vector
 ) {
     auto* engine = reinterpret_cast<IapPrototypeEngine*>(handle);
@@ -288,7 +288,7 @@ Java_com_nevruz_edelweiss_iap_core_1vision_NativeBridge_identityEngineEnroll(
 
 extern "C"
 JNIEXPORT jfloat JNICALL
-Java_com_nevruz_edelweiss_iap_core_1vision_NativeBridge_identityEngineSimilarity(
+Java_com_nevruz_edelweiss_iap_core_vision_NativeBridge_identityEngineSimilarity(
     JNIEnv* env, jobject /* thiz */, jlong handle, jfloatArray vector
 ) {
     auto* engine = reinterpret_cast<IapPrototypeEngine*>(handle);
@@ -306,7 +306,7 @@ Java_com_nevruz_edelweiss_iap_core_1vision_NativeBridge_identityEngineSimilarity
 
 extern "C"
 JNIEXPORT jfloatArray JNICALL
-Java_com_nevruz_edelweiss_iap_core_1vision_NativeBridge_extractRgbIrisFeatureFromBitmap(
+Java_com_nevruz_edelweiss_iap_core_vision_NativeBridge_extractRgbIrisFeatureFromBitmap(
     JNIEnv* env, jobject /* thiz */, jobject bitmap,
     jfloat normCenterX, jfloat normCenterY, jfloat diameterPx
 ) {
@@ -408,7 +408,7 @@ Java_com_nevruz_edelweiss_iap_core_1vision_NativeBridge_extractRgbIrisFeatureFro
 
 extern "C"
 JNIEXPORT jintArray JNICALL
-Java_com_nevruz_edelweiss_iap_core_1vision_NativeBridge_identityEngineEvaluate(
+Java_com_nevruz_edelweiss_iap_core_vision_NativeBridge_identityEngineEvaluate(
     JNIEnv* env, jobject /* thiz */, jlong handle, jlong elapsedMs,
     jint faceCount, jint environmentCode,
     jboolean hasLeft, jfloat leftX, jfloat leftY, jfloat leftWidth, jfloat leftHeight,
@@ -447,7 +447,7 @@ Java_com_nevruz_edelweiss_iap_core_1vision_NativeBridge_identityEngineEvaluate(
 
 extern "C"
 JNIEXPORT jboolean JNICALL
-Java_com_nevruz_edelweiss_iap_core_1vision_NativeBridge_identityEngineLearn(
+Java_com_nevruz_edelweiss_iap_core_vision_NativeBridge_identityEngineLearn(
     JNIEnv* env, jobject /* thiz */, jlong handle, jlong elapsedMs,
     jfloatArray vector, jfloat quality, jint environmentCode
 ) {
@@ -473,7 +473,7 @@ Java_com_nevruz_edelweiss_iap_core_1vision_NativeBridge_identityEngineLearn(
 
 extern "C"
 JNIEXPORT jboolean JNICALL
-Java_com_nevruz_edelweiss_iap_core_1vision_NativeBridge_identityEngineRemoveLearned(
+Java_com_nevruz_edelweiss_iap_core_vision_NativeBridge_identityEngineRemoveLearned(
     JNIEnv* /* env */, jobject /* thiz */, jlong handle, jlong elapsedMs
 ) {
     auto* engine = reinterpret_cast<IapPrototypeEngine*>(handle);
