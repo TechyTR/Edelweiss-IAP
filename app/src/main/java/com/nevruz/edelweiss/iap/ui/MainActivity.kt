@@ -134,10 +134,22 @@ class MainActivity : ComponentActivity() {
                 )
             ) {
                 when (page) {
-                    IapPage.HOME -> IapHomeScreen(
-                        enrolled = enrolled,
-                        privacyEnabled = privacyEnabled,
-                        onNavigate = { page = it }
+                    IapPage.HOME -> IrisAppScreen(
+                        initialTheme = when (visualTheme) {
+                            IapVisualTheme.STANDARD -> IrisThemeMode.STANDARD
+                            IapVisualTheme.FROSTED_GLASS -> IrisThemeMode.FROSTED_GLASS
+                            IapVisualTheme.MATERIAL_DESIGN -> IrisThemeMode.MATERIAL
+                        },
+                        onThemeSelected = { selected ->
+                            visualTheme = when (selected) {
+                                IrisThemeMode.STANDARD -> IapVisualTheme.STANDARD
+                                IrisThemeMode.FROSTED_GLASS -> IapVisualTheme.FROSTED_GLASS
+                                IrisThemeMode.MATERIAL -> IapVisualTheme.MATERIAL_DESIGN
+                            }
+                            getSharedPreferences("iap_preferences", MODE_PRIVATE)
+                                .edit().putString("visual_theme", visualTheme.name).apply()
+                        },
+                        onOpenCamera = { page = IapPage.TEST }
                     )
                     IapPage.TEST -> IapTestScreen(
                         identityEngine = identityEngine,
