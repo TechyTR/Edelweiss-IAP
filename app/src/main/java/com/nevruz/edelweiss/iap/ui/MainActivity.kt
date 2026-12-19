@@ -741,7 +741,11 @@ private fun IapTestScreen(
                                 isCollecting = identityEngine.isCollectingEnrollment
                                 frameStatus = qualityLine
                                 identityStatus = if (isCollecting) {
-                                    "Iris ID örnekleri toplanıyor · " + count + "/10"
+                                    if (count >= 10) {
+                                        "Iris ID için yeterli örnek var · " + count + " örnek; kaydı tamamlayabilirsin"
+                                    } else {
+                                        "Kaliteli göz örnekleri toplanıyor · " + count + "/10"
+                                    }
                                 } else label
                                 enrolled = identityEngine.isEnrolled
                                 onEnrollmentChanged(enrolled)
@@ -779,7 +783,11 @@ private fun IapTestScreen(
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     if (!enrolled) {
-                        ActionButton(if (isCollecting) "10 örnekten Iris ID oluştur" else "Iris ID kaydını başlat") {
+                        ActionButton(
+                            if (!isCollecting) "Iris ID kaydını başlat"
+                            else if (enrollmentProgress >= 10) "Iris ID kaydını tamamla"
+                            else "Kaliteli örnekler bekleniyor · " + enrollmentProgress + "/10"
+                        ) {
                             if (!isCollecting) {
                                 identityEngine.beginEnrollment()
                                 isCollecting = true
