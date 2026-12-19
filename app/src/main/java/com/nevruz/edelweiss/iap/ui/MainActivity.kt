@@ -42,6 +42,7 @@ private enum class IapPage { HOME, TEST, IRIS_ID, PRIVACY, SETTINGS, THEMES }
 
 private data class IapPalette(
     val background: Color,
+    val testBackground: Color,
     val surface: Color,
     val card: Color,
     val text: Color,
@@ -60,17 +61,17 @@ private enum class IapVisualTheme(val title: String, val description: String) {
     val palette: IapPalette
         get() = when (this) {
             STANDARD -> IapPalette(
-                Color(0xFF171717), Color(0xFF252525), Color(0xFF484848),
+                Color(0xFF171717), Color(0xFF117800), Color(0xFF252525), Color(0xFF484848),
                 Color(0xFFF5F5F5), Color(0xFFB5B5B5), Color(0xFF67CDFF),
                 Color(0xFF718ED7), Color(0xFF5767F9)
             )
             FROSTED_GLASS -> IapPalette(
-                Color(0xFF101820), Color(0xAA263746), Color(0x99566C7C),
+                Color(0xFF101820), Color(0xFF183B3A), Color(0xAA263746), Color(0x99566C7C),
                 Color(0xFFF5FAFF), Color(0xFFC2D0DC), Color(0xFF8DDCFF),
                 Color(0xFFB5A7FF), Color(0xFF526FAD), glass = true
             )
             MATERIAL_DESIGN -> IapPalette(
-                Color(0xFF10131B), Color(0xFF202735), Color(0xFF303D50),
+                Color(0xFF10131B), Color(0xFF173B32), Color(0xFF202735), Color(0xFF303D50),
                 Color(0xFFF1F3FA), Color(0xFFBBC5D6), Color(0xFFB8C7FF),
                 Color(0xFF9CCAFF), Color(0xFF526A9B)
             )
@@ -128,6 +129,7 @@ class MainActivity : ComponentActivity() {
                     IapPage.TEST -> IapTestScreen(
                         identityEngine = identityEngine,
                         onBack = { page = IapPage.HOME },
+                        onSettings = { page = IapPage.SETTINGS },
                         onEnrollmentChanged = { enrolled = it }
                     )
                     IapPage.IRIS_ID -> IapInfoScreen(
@@ -439,6 +441,7 @@ private fun ActionButton(text: String, onClick: () -> Unit) {
 private fun IapTestScreen(
     identityEngine: NativeIdentityEngine,
     onBack: () -> Unit,
+    onSettings: () -> Unit,
     onEnrollmentChanged: (Boolean) -> Unit
 ) {
     val palette = LocalIapPalette.current
@@ -454,7 +457,7 @@ private fun IapTestScreen(
     var latestFeature by remember { mutableStateOf<FloatArray?>(null) }
     var canEnroll by remember { mutableStateOf(false) }
     var enrolled by remember { mutableStateOf(identityEngine.isEnrolled) }
-    var identityStatus by remember { mutableStateOf("Iris ID kaydı bekleniyor.") }
+    var identityStatus by remember { mutableStateOf("UNKNOWN · Iris ID kaydı bekleniyor.") }
     val activity = androidx.compose.ui.platform.LocalContext.current as ComponentActivity
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -463,100 +466,157 @@ private fun IapTestScreen(
         cameraError = if (granted) null else "Kamera izni verilmedi."
     }
 
-    Column(
-        Modifier.fillMaxSize().background(palette.background).padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+    BoxWithConstraints(
+        Modifier.fillMaxSize().background(palette.testBackground)
     ) {
-        TextButton(onClick = onBack) { Text("‹  Ana Menü", color = palette.muted) }
-        Text("Test", color = palette.text, fontSize = 28.sp)
-        if (cameraGranted) {
-            Box(
-                Modifier.fillMaxWidth().weight(1f)
-                    .background(palette.surface, RoundedCornerShape(18.dp)),
-                contentAlignment = Alignment.Center
+        val h = maxHeight
+        Column(
+            Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Column(
+                Modifier.fillMaxWidth().height(h * 0.145f)
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(palette.card)
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.Center
             ) {
-                FrontCameraPreview(
-                    modifier = Modifier.fillMaxSize(),
-                    onIrisFrame = { frame: IrisFrameResult ->
-                        val quality = IrisCaptureQualityEvaluator.evaluate(frame)
-                        val feature = averageFeatureVectors(frame.eyes.mapNotNull { it.rgbFeature })
-                        val decision = if (identityEngine.isEnrolled) {
-                            identityEngine.evaluate(
-                                faceCount = frame.faceCount,
-                                eyeCount = frame.eyes.size,
-                                quality = frame.lumaQualityScore,
-                                featureVector = feature
-                            )
-                        } else NativeIdentityEngine.DECISION_UNKNOWN
-
-                        val label = when (decision) {
-                            NativeIdentityEngine.DECISION_USER -> "USER · deneysel eşleşme"
-                            NativeIdentityEngine.DECISION_STRANGER -> "STRANGER · deneysel eşleşme"
-                            else -> if (identityEngine.isEnrolled) "UNKNOWN · güvenilir eşleşme yok"
-                                else "UNKNOWN · önce Iris ID kaydet"
-                        }
-                        val diameter = frame.eyes.maxOfOrNull { it.diameterPx }
-                        activity.runOnUiThread {
-                            latestFeature = feature
-                            canEnroll = quality == IrisCaptureQuality.READY &&
-                                feature != null && frame.eyes.size == 2
-                            enrolled = identityEngine.isEnrolled
-                            onEnrollmentChanged(enrolled)
-                            identityStatus = label
-                            frameStatus = buildString {
-                                append(quality.messageTr)
-                                append("\nYüz: ${frame.faceCount} · Göz noktası: ${frame.eyes.size}")
-                                if (diameter != null) append("\nEn büyük tahmini iris çapı: ${"%.1f".format(Locale.US, diameter)} px")
-                                append("\nOrtalama parlaklık: ${frame.averageLuma}/255")
-                                append("\nKare kontrastı (std. sapma): ${"%.1f".format(Locale.US, frame.lumaStdDev)}")
-                                append("\nKare: ${frame.frameWidth}×${frame.frameHeight}")
-                            }
-                            cameraError = null
-                        }
+                Text("Durum raporu", color = palette.text, style = MaterialTheme.typography.titleMedium)
+                Text(
+                    frameStatus,
+                    color = palette.muted,
+                    style = MaterialTheme.typography.bodySmall,
+                    maxLines = 4
+                )
+                Text(
+                    identityStatus,
+                    color = when {
+                        identityStatus.startsWith("USER") -> Color(0xFF8CE6A8)
+                        identityStatus.startsWith("STRANGER") -> Color(0xFFFF9A90)
+                        else -> Color(0xFFFFD58A)
                     },
-                    onCameraError = { error ->
-                        activity.runOnUiThread {
-                            cameraError = error.localizedMessage ?: "Kamera veya analiz başlatılamadı."
-                        }
-                    }
+                    style = MaterialTheme.typography.labelLarge
                 )
             }
-            Text(frameStatus, color = Color(0xFFC7E8D3), style = MaterialTheme.typography.bodySmall)
-            Text(
-                identityStatus,
-                color = when {
-                    identityStatus.startsWith("USER") -> Color(0xFF8CE6A8)
-                    identityStatus.startsWith("STRANGER") -> Color(0xFFFF9A90)
-                    else -> Color(0xFFFFD58A)
-                },
-                style = MaterialTheme.typography.titleMedium
-            )
-            ActionButton(if (enrolled) "Iris ID örneği ekle" else "Iris ID kaydet") {
-                val feature = latestFeature
-                if (feature != null && identityEngine.enroll(feature)) {
-                    enrolled = true
-                    onEnrollmentChanged(true)
-                    identityStatus = "Iris ID kaydedildi · deneysel görsel profil"
+
+            Box(
+                Modifier.fillMaxWidth().weight(1f)
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(palette.testBackground),
+                contentAlignment = Alignment.Center
+            ) {
+                if (cameraGranted) {
+                    FrontCameraPreview(
+                        modifier = Modifier.fillMaxSize(),
+                        onIrisFrame = { frame: IrisFrameResult ->
+                            val quality = IrisCaptureQualityEvaluator.evaluate(frame)
+                            val feature = averageFeatureVectors(frame.eyes.mapNotNull { it.rgbFeature })
+                            val decision = if (identityEngine.isEnrolled) {
+                                identityEngine.evaluate(
+                                    faceCount = frame.faceCount,
+                                    eyeCount = frame.eyes.size,
+                                    quality = frame.lumaQualityScore,
+                                    featureVector = feature
+                                )
+                            } else NativeIdentityEngine.DECISION_UNKNOWN
+
+                            val label = when (decision) {
+                                NativeIdentityEngine.DECISION_USER -> "USER · deneysel eşleşme"
+                                NativeIdentityEngine.DECISION_STRANGER -> "STRANGER · deneysel eşleşme"
+                                else -> if (identityEngine.isEnrolled) "UNKNOWN · güvenilir eşleşme yok"
+                                    else "UNKNOWN · önce Iris ID kaydet"
+                            }
+                            val diameter = frame.eyes.maxOfOrNull { it.diameterPx }
+                            activity.runOnUiThread {
+                                latestFeature = feature
+                                canEnroll = quality == IrisCaptureQuality.READY &&
+                                    feature != null && frame.eyes.size == 2
+                                enrolled = identityEngine.isEnrolled
+                                onEnrollmentChanged(enrolled)
+                                identityStatus = label
+                                frameStatus = buildString {
+                                    append(quality.messageTr)
+                                    append("\nYüz: ${frame.faceCount} · Göz noktası: ${frame.eyes.size}")
+                                    if (diameter != null) append("\nEn büyük tahmini iris çapı: ${"%.1f".format(Locale.US, diameter)} px")
+                                    append("\nOrtalama parlaklık: ${frame.averageLuma}/255")
+                                    append("\nKare kontrastı (std. sapma): ${"%.1f".format(Locale.US, frame.lumaStdDev)}")
+                                    append("\nKare: ${frame.frameWidth}×${frame.frameHeight}")
+                                }
+                                cameraError = null
+                            }
+                        },
+                        onCameraError = { error ->
+                            activity.runOnUiThread {
+                                cameraError = error.localizedMessage ?: "Kamera veya analiz başlatılamadı."
+                            }
+                        }
+                    )
                 } else {
-                    identityStatus = "Kayıt başarısız; iki gözün de net görünmesini sağla."
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Text(
+                            "Kamera analizi yalnızca bu ekranda ve sen başlattığında çalışır.",
+                            color = palette.text,
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                        ActionButton("Kamerayı başlat") {
+                            permissionLauncher.launch(Manifest.permission.CAMERA)
+                        }
+                    }
+                }
+
+                Column(
+                    Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                        .background(palette.surface.copy(alpha = 0.94f))
+                        .padding(12.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    ActionButton(if (enrolled) "Iris ID örneği ekle" else "Iris ID kaydet") {
+                        val feature = latestFeature
+                        if (canEnroll && feature != null && identityEngine.enroll(feature)) {
+                            enrolled = true
+                            onEnrollmentChanged(true)
+                            identityStatus = "USER · Iris ID oturum profili kaydedildi"
+                        } else {
+                            identityStatus = "UNKNOWN · kayıt için iki göz net ve kararlı görünmeli"
+                        }
+                    }
+                    Text(
+                        "RGB tanımlayıcı deneysel görsel profildir; doğrulanmış iris biyometrisi değildir.",
+                        color = palette.muted,
+                        style = MaterialTheme.typography.labelSmall
+                    )
+                    if (cameraGranted) {
+                        TextButton(onClick = { cameraGranted = false }) {
+                            Text("Kamerayı durdur", color = palette.text)
+                        }
+                    }
                 }
             }
-            Text(
-                "Profil bu oturum boyunca bellekte tutulur. RGB tanımlayıcı doğrulanmış iris biyometrisi değildir; sonuçlar deneysel kabul edilmelidir.",
-                color = palette.muted,
-                style = MaterialTheme.typography.bodySmall
-            )
-            TextButton(onClick = { cameraGranted = false }) {
-                Text("Kamerayı durdur", color = palette.muted)
+
+            Row(
+                Modifier.fillMaxWidth().height(h * 0.10f)
+                    .clip(RoundedCornerShape(28.dp))
+                    .background(palette.card)
+                    .padding(horizontal = 16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                TextButton(onClick = onBack) { Text("⌂", color = palette.muted, fontSize = 26.sp) }
+                Text("Test Kamerası", color = palette.muted, fontSize = 20.sp)
+                TextButton(onClick = onSettings) { Text("⚙", color = palette.muted, fontSize = 24.sp) }
             }
-        } else {
-            Text(
-                "Kamera analizi yalnızca Test ekranında ve sen başlattığında çalışır.",
-                color = palette.muted
-            )
-            ActionButton("Kamerayı başlat") { permissionLauncher.launch(Manifest.permission.CAMERA) }
         }
-        cameraError?.let { Text(it, color = Color(0xFFFFB4AB)) }
+        cameraError?.let {
+            Text(
+                it,
+                Modifier.align(Alignment.TopCenter).padding(top = h * 0.16f),
+                color = Color(0xFFFFB4AB)
+            )
+        }
     }
 }
 
