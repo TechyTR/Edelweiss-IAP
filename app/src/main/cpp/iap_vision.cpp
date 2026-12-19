@@ -407,43 +407,66 @@ Java_com_nevruz_edelweiss_iap_core_1vision_NativeBridge_extractRgbIrisFeatureFro
 
 
 extern "C"
-JNIEXPORT jint JNICALL
+JNIEXPORT jintArray JNICALL
 Java_com_nevruz_edelweiss_iap_core_1vision_NativeBridge_identityEngineEvaluate(
     JNIEnv* env, jobject /* thiz */, jlong handle, jlong elapsedMs,
-    jint faceCount, jint eyeCount, jfloat quality, jfloatArray vector, jint environmentCode
+    jint faceCount, jint environmentCode,
+    jboolean hasLeft, jfloat leftX, jfloat leftY, jfloat leftWidth, jfloat leftHeight,
+    jfloat leftQuality, jfloat leftSimilarity,
+    jboolean hasRight, jfloat rightX, jfloat rightY, jfloat rightWidth, jfloat rightHeight,
+    jfloat rightQuality, jfloat rightSimilarity
 ) {
     auto* engine = reinterpret_cast<IapPrototypeEngine*>(handle);
-    if (engine == nullptr) return 0;
+    if (engine == nullptr) return nullptr;
 
-    float similarity = 0.0f;
-    bool hasSimilarity = false;
-    if (vector != nullptr) {
-        const jsize length = env->GetArrayLength(vector);
-        if (length > 0 && length <= 512) {
-            jfloat* values = env->GetFloatArrayElements(vector, nullptr);
-            if (values != nullptr) {
-                hasSimilarity = iap_proto_similarity(
-                    engine, values, static_cast<size_t>(length), &similarity) != 0;
-                env->ReleaseFloatArrayElements(vector, values, JNI_ABORT);
-            }
-        }
-    }
-
-    const bool left = eyeCount >= 1;
-    const bool right = eyeCount >= 2;
     const IapPrototypeOutput output = iap_proto_step(
         engine,
         elapsedMs < 0 ? 0U : static_cast<uint64_t>(elapsedMs),
         faceCount < 0 ? 0U : static_cast<uint32_t>(faceCount),
         environmentCode == 0 ? 0U : 1U,
-        left ? 1U : 0U,
-        0.35f, 0.5f, 0.12f, 0.12f,
-        std::clamp(quality, 0.0f, 1.0f),
-        similarity, hasSimilarity ? 1U : 0U,
-        right ? 1U : 0U,
-        0.65f, 0.5f, 0.12f, 0.12f,
-        std::clamp(quality, 0.0f, 1.0f),
-        similarity, hasSimilarity ? 1U : 0U
+        hasLeft == JNI_TRUE ? 1U : 0U,
+        leftX, leftY, leftWidth, leftHeight,
+        std::clamp(leftQuality, 0.0f, 1.0f),
+        leftSimilarity, hasLeft == JNI_TRUE ? 1U : 0U,
+        hasRight == JNI_TRUE ? 1U : 0U,
+        rightX, rightY, rightWidth, rightHeight,
+        std::clamp(rightQuality, 0.0f, 1.0f),
+        rightSimilarity, hasRight == JNI_TRUE ? 1U : 0U
     );
-    return static_cast<jint>(output.overall_decision);
+
+    const jint values[4] = {
+        static_cast<jint>(output.overall_decision),
+        static_cast<jint>(output.left_decision),
+        static_cast<jint>(output.right_decision),
+        static_cast<jint>(output.state)
+    };
+    jintArray result = env->NewIntArray(4);
+    if (result != nullptr) env->SetIntArrayRegion(result, 0, 4, values);
+    return result;
+}
+
+extern "C"
+JNIEXPORT jboolean JNICALL
+Java_com_nevruz_edelweiss_iap_core_1vision_NativeBridge_identityEngineLearn(
+    JNIEnv* env, jobject /* thiz */, jlong handle, jlong elapsedMs,
+    jfloatArray vector, jfloat quality, jint environmentCode
+) {
+    auto* engine = reinterpret_cast<IapPrototypeEngine*>(handle);
+    if (engine == nullptr || vector == nullptr) return JNI_FALSE;
+
+    const jsize length = env->GetArrayLength(vector);
+    if (length <= 0 || length > 512 || !std::isfinite(quality)) return JNI_FALSE;
+
+    jfloat* values = env->GetFloatArrayElements(vector, nullptr);
+    if (values == nullptr) return JNI_FALSE;
+    const uint8_t accepted = iap_proto_learn_sample(
+        engine,
+        elapsedMs < 0 ? 0U : static_cast<uint64_t>(elapsedMs),
+        values,
+        static_cast<size_t>(length),
+        std::clamp(quality, 0.0f, 1.0f),
+        environmentCode == 0 ? 0U : 1U
+    );
+    env->ReleaseFloatArrayElements(vector, values, JNI_ABORT);
+    return accepted ? JNI_TRUE : JNI_FALSE;
 }
