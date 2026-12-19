@@ -402,3 +402,46 @@ Java_com_nevruz_edelweiss_iap_core_1vision_NativeBridge_extractRgbIrisFeatureFro
     }
     return output;
 }
+
+
+extern "C"
+JNIEXPORT jint JNICALL
+Java_com_nevruz_edelweiss_iap_core_1vision_NativeBridge_identityEngineEvaluate(
+    JNIEnv* env, jobject /* thiz */, jlong handle, jlong elapsedMs,
+    jint faceCount, jint eyeCount, jfloat quality, jfloatArray vector, jint environmentCode
+) {
+    auto* engine = reinterpret_cast<IapPrototypeEngine*>(handle);
+    if (engine == nullptr) return 0;
+
+    float similarity = 0.0f;
+    bool hasSimilarity = false;
+    if (vector != nullptr) {
+        const jsize length = env->GetArrayLength(vector);
+        if (length > 0 && length <= 512) {
+            jfloat* values = env->GetFloatArrayElements(vector, nullptr);
+            if (values != nullptr) {
+                hasSimilarity = iap_proto_similarity(
+                    engine, values, static_cast<size_t>(length), &similarity) != 0;
+                env->ReleaseFloatArrayElements(vector, values, JNI_ABORT);
+            }
+        }
+    }
+
+    const bool left = eyeCount >= 1;
+    const bool right = eyeCount >= 2;
+    const IapPrototypeOutput output = iap_proto_step(
+        engine,
+        elapsedMs < 0 ? 0U : static_cast<uint64_t>(elapsedMs),
+        faceCount < 0 ? 0U : static_cast<uint32_t>(faceCount),
+        environmentCode == 0 ? 0U : 1U,
+        left ? 1U : 0U,
+        0.35f, 0.5f, 0.12f, 0.12f,
+        std::clamp(quality, 0.0f, 1.0f),
+        similarity, hasSimilarity ? 1U : 0U,
+        right ? 1U : 0U,
+        0.65f, 0.5f, 0.12f, 0.12f,
+        std::clamp(quality, 0.0f, 1.0f),
+        similarity, hasSimilarity ? 1U : 0U
+    );
+    return static_cast<jint>(output.overall_decision);
+}
