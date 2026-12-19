@@ -154,8 +154,7 @@ class IrisLandmarkAnalyzer(
         if (!center.x().isFinite() || !center.y().isFinite() ||
             !diameter.isFinite() || diameter < 4f
         ) return null
-        return IrisEyePoint(center.x(), center.y(), diameter)
-    }
+        val feature = NativeBridge.extractRgbIrisFeatureFromBitmap(\n            bitmap, center.x(), center.y(), diameter\n        )\n        return IrisEyePoint(center.x(), center.y(), diameter, feature)\n    }
 
     /**
      * Samples the Y plane while the ImageProxy is still open. The standard
