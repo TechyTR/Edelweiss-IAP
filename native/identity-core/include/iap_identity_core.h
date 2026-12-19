@@ -53,6 +53,11 @@ uint8_t iap_proto_learn_sample(
     uint32_t environment_code
 );
 
+uint8_t iap_proto_remove_learned_sample(
+    IapPrototypeEngine* engine,
+    uint64_t elapsed_ms
+);
+
 uint8_t iap_proto_similarity(
     const IapPrototypeEngine* engine,
     const float* feature_vector,
