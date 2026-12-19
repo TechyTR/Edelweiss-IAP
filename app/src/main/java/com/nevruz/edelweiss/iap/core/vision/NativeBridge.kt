@@ -1,5 +1,6 @@
 package com.nevruz.edelweiss.iap.core.vision
 
+import android.graphics.Bitmap
 import java.nio.ByteBuffer
 
 object NativeBridge {
@@ -41,6 +42,18 @@ object NativeBridge {
         normCenterY: Float,
         radiusPx: Float
     ): FloatArray?
+
+    external fun extractRgbIrisFeatureFromBitmap(
+        bitmap: Bitmap,
+        normCenterX: Float,
+        normCenterY: Float,
+        diameterPx: Float
+    ): FloatArray?
+
+    external fun identityEngineCreate(capacity: Int = 32): Long
+    external fun identityEngineDestroy(handle: Long)
+    external fun identityEngineEnroll(handle: Long, featureVector: FloatArray): Boolean
+    external fun identityEngineSimilarity(handle: Long, featureVector: FloatArray): Float
 
     external fun stepAdaptivePollMs(
         elapsedMs: Long,
