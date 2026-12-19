@@ -163,7 +163,7 @@ class MainActivity : ComponentActivity() {
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text("Gizlilik modu", color = Color.White)
+                            Text("Gizlilik modu", color = palette.text)
                             Switch(
                                 checked = privacyEnabled,
                                 onCheckedChange = { privacyEnabled = it }
@@ -189,7 +189,7 @@ class MainActivity : ComponentActivity() {
                         title = "Ayarlar",
                         onBack = { page = IapPage.HOME }
                     ) {
-                        Text("Iris Analyzer Privacy · 1.0", color = Color.White)
+                        Text("Iris Analyzer Privacy · 1.0", color = palette.text)
                         Text("Developed by Nevruz / Weiss2X", color = palette.secondary)
                         Text(
                             "Arayüz IAP UI tasarımına göre düzenlendi. Analiz özellikleri prototip aşamasındadır.",
@@ -277,7 +277,7 @@ private fun IapHomeScreen(
         Text(
             "Iris - 1.0",
             modifier = Modifier.align(Alignment.TopCenter).offset(y = h * 0.072f),
-            color = Color.White,
+            color = palette.text,
             fontSize = 42.sp,
             fontWeight = FontWeight.Normal
         )
