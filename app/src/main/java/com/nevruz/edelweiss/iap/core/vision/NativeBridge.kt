@@ -55,6 +55,8 @@ object NativeBridge {
         quality: Float, environmentCode: Int
     ): Boolean
 
+    external fun identityEngineRemoveLearned(handle: Long, elapsedMs: Long): Boolean
+
     external fun stepAdaptivePollMs(
         elapsedMs: Long, faceCount: Int, irisPoints: Int, qualityScore: Float
     ): Long
