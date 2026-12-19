@@ -12,7 +12,8 @@ data class IdentityEvaluation(
     val rightSimilarity: Float?,
     val learned: Boolean,
     val learningElapsedMs: Long?,
-    val faceContinuity: Boolean = false
+    val faceContinuity: Boolean = false,
+    val faceGeometryChanged: Boolean = false
 )
 
 /**
@@ -228,11 +229,14 @@ class NativeIdentityEngine(
             lastVerifiedFaceGeometry = null
             lastVerifiedFaceAtMs = 0L
         }
-        val faceContinuity = decision != DECISION_USER &&
-            (left == null || right == null) &&
-            nowForTracking - lastVerifiedFaceAtMs in 0L..FACE_CONTINUITY_WINDOW_MS &&
-            frame.faceSupport != null &&
+        val withinFaceWindow = nowForTracking - lastVerifiedFaceAtMs in 0L..FACE_CONTINUITY_WINDOW_MS
+        val noPairedEyeVerification = left == null || right == null
+        val faceContinuity = decision != DECISION_USER && noPairedEyeVerification &&
+            withinFaceWindow && frame.faceSupport != null &&
             lastVerifiedFaceGeometry?.resembles(frame.faceSupport) == true
+        val faceGeometryChanged = decision != DECISION_USER && noPairedEyeVerification &&
+            withinFaceWindow && frame.faceSupport != null &&
+            lastVerifiedFaceGeometry?.resembles(frame.faceSupport) == false
 
         return IdentityEvaluation(
             decision = decision,
@@ -243,7 +247,8 @@ class NativeIdentityEngine(
             rightSimilarity = rightSimilarity,
             learned = learned,
             learningElapsedMs = learningElapsedMs,
-            faceContinuity = faceContinuity
+            faceContinuity = faceContinuity,
+            faceGeometryChanged = faceGeometryChanged
         )
     }
 
