@@ -212,6 +212,8 @@ class MainActivity : ComponentActivity() {
                     ) {
                         Text("Iris Analyzer Privacy · 1.0", color = palette.text)
                         Text("Developed by Nevruz / Weiss2X", color = palette.secondary)
+                        ActionButton("Temalar") { page = IapPage.THEMES }
+                        ActionButton("Öğrenme Günlüğü") { page = IapPage.LOG }
                         Text(
                             "Arayüz IAP UI tasarımına göre düzenlendi. Analiz özellikleri prototip aşamasındadır.",
                             color = palette.muted
