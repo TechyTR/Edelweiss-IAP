@@ -331,7 +331,8 @@ impl PrototypeIrisEngine {
 
         let deep_analysis_enabled = input.environment == EnvironmentContext::Home
             && input.face_count > 0
-            && !self.memory.is_empty();
+            && input.left_eye.is_some()
+            && input.right_eye.is_some();
 
         if let Some(until) = self.cooldown_until_ms {
             if now < until {
