@@ -37,27 +37,15 @@ import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.text.font.Font
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.nevruz.edelweiss.iap.R
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
-
-// -----------------------------------------------------------------------------
-// 0. FONT AİLESİ (Plus Jakarta Sans)
-// -----------------------------------------------------------------------------
-val IrisFontFamily = FontFamily(
-    Font(R.font.plus_jakarta_sans_regular, FontWeight.Normal),
-    Font(R.font.plus_jakarta_sans_medium, FontWeight.Medium),
-    Font(R.font.plus_jakarta_sans_bold, FontWeight.Bold)
-)
 
 // -----------------------------------------------------------------------------
 // 1. TEMA VE DURUM MODELLERİ
@@ -80,8 +68,6 @@ data class IrisUiColors(
     val backgroundBottom: Color,
     val cardSurface: Color,
     val cardBorder: Color,
-    val navSurface: Color,
-    val navBorder: Color,
     val glowColor: Color,
     val primaryAccent: Color,
     val textPrimary: Color,
@@ -99,12 +85,9 @@ fun rememberIrisColors(theme: IrisThemeMode): IrisUiColors {
         IrisThemeMode.FROSTED_GLASS -> IrisUiColors(
             backgroundTop = Color(0xFF1E3A5F),
             backgroundBottom = Color(0xFF0A0D14),
-            cardSurface = Color(0xFF121A26).copy(alpha = 0.55f),
-            cardBorder = Color.White.copy(alpha = 0.22f),
-            // Beyaza dönme hatası düzeltildi: Koyu şeffaf buzlu cam yüzeyi
-            navSurface = Color(0xFF0F1724).copy(alpha = 0.72f),
-            navBorder = Color.White.copy(alpha = 0.28f),
-            glowColor = Color(0xFF64B5F6).copy(alpha = 0.45f),
+            cardSurface = Color.White.copy(alpha = 0.08f),
+            cardBorder = Color.White.copy(alpha = 0.18f),
+            glowColor = Color(0xFF64B5F6).copy(alpha = 0.42f),
             primaryAccent = Color(0xFF7CC4FA),
             textPrimary = Color(0xFFF3F6FC),
             textSecondary = Color(0xFFB0C4DE),
@@ -115,9 +98,7 @@ fun rememberIrisColors(theme: IrisThemeMode): IrisUiColors {
             backgroundTop = Color(0xFF242D4C),
             backgroundBottom = Color(0xFF11131C),
             cardSurface = Color(0xFF252836),
-            cardBorder = Color(0xFF4A506B).copy(alpha = 0.45f),
-            navSurface = Color(0xFF1E212E),
-            navBorder = Color(0xFF3E445E).copy(alpha = 0.5f),
+            cardBorder = Color(0xFF4A506B).copy(alpha = 0.5f),
             glowColor = Color(0xFFB4A7F5).copy(alpha = 0.38f),
             primaryAccent = Color(0xFFB4A7F5),
             textPrimary = Color(0xFFECEEF8),
@@ -126,16 +107,14 @@ fun rememberIrisColors(theme: IrisThemeMode): IrisUiColors {
             toggleOffTrack = Color(0xFF6B2D2D)
         )
         IrisThemeMode.STANDARD -> IrisUiColors(
-            backgroundTop = Color(0xFF1A2A4A),
+            backgroundTop = Color(0xFF141414),
             backgroundBottom = Color(0xFF090909),
-            cardSurface = Color(0xFF464646),
-            cardBorder = Color(0xFF6B6B6B),
-            navSurface = Color(0xFF464646),
-            navBorder = Color(0xFF8C8C8C),
-            glowColor = Color.White.copy(alpha = 0.22f),
+            cardSurface = Color(0xFF2A2A2A),
+            cardBorder = Color(0xFF444444),
+            glowColor = Color.White.copy(alpha = 0.18f),
             primaryAccent = Color(0xFF4CAF50),
             textPrimary = Color.White,
-            textSecondary = Color(0xFFB8B8B8),
+            textSecondary = Color(0xFFB0B0B0),
             toggleOnTrack = Color(0xFF1B7A1E),
             toggleOffTrack = Color(0xFF5A1818)
         )
@@ -180,6 +159,9 @@ class ScallopedShape(
 
 @Composable
 fun IrisAppScreen(
+    initialTheme: IrisThemeMode = IrisThemeMode.FROSTED_GLASS,
+    onThemeSelected: (IrisThemeMode) -> Unit = {},
+    onOpenCamera: () -> Unit = {},
     cameraPreviewContent: @Composable BoxScope.() -> Unit = {
         // Ön kamera bağlanana kadar gösterilecek bilgilendirici placeholder
         Box(
@@ -198,8 +180,12 @@ fun IrisAppScreen(
         }
     }
 ) {
-    var currentTheme by remember { mutableStateOf(IrisThemeMode.FROSTED_GLASS) }
+    var currentTheme by remember { mutableStateOf(initialTheme) }
     var currentTab by remember { mutableStateOf(IrisTab.HOME) }
+
+    LaunchedEffect(initialTheme) {
+        currentTheme = initialTheme
+    }
 
     // Ayar anahtarları (Referans 1.png'deki 4 çubuk)
     var irisTrackingEnabled by remember { mutableStateOf(false) }
@@ -263,7 +249,10 @@ fun IrisAppScreen(
                         change.consume()
                         touchPosition = change.position
                     }
-        // Dinamik Hareketli Parlama Efekti (Canvas - Ekran arka planı)
+                )
+            }
+    ) {
+        // Dinamik Hareketli Parlama Efekti (Canvas)
         if (currentTab == IrisTab.HOME) {
             Canvas(modifier = Modifier.fillMaxSize()) {
                 val radius = size.minDimension * (if (isTouching) 0.95f else 0.8f)
@@ -295,7 +284,10 @@ fun IrisAppScreen(
                 IrisTab.HOME -> IrisHomeContent(
                     colors = colors,
                     currentTheme = currentTheme,
-                    onThemeSelected = { currentTheme = it },
+                    onThemeSelected = {
+                        currentTheme = it
+                        onThemeSelected(it)
+                    },
                     irisTrackingEnabled = irisTrackingEnabled,
                     onIrisTrackingChange = { irisTrackingEnabled = it },
                     nightEyeComfortEnabled = nightEyeComfortEnabled,
@@ -316,18 +308,21 @@ fun IrisAppScreen(
             }
         }
 
-        // Alt Yüzen Navigasyon Çubuğu (Tema Duyarlı + Hareketli Parlama Efekti İçinde)
+        // Alt Yüzen Navigasyon Çubuğu (Referans görsellerdeki kapsül + tırtıklı şekil)
         IrisFloatingBottomBar(
             currentTab = currentTab,
-            currentTheme = currentTheme,
-            onTabSelected = { currentTab = it },
+            onTabSelected = {
+                if (it == IrisTab.CAMERA) {
+                    onOpenCamera()
+                } else {
+                    currentTab = IrisTab.HOME
+                }
+            },
             colors = colors,
-            glowCenterX = smoothGlowX,
-            glowAlpha = glowAlpha,
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .navigationBarsPadding()
-                .padding(horizontal = if (currentTheme == IrisThemeMode.MATERIAL) 0.dp else 24.dp, vertical = if (currentTheme == IrisThemeMode.MATERIAL) 0.dp else 20.dp)
+                .padding(horizontal = 24.dp, vertical = 20.dp)
         )
     }
 }
@@ -335,45 +330,47 @@ fun IrisAppScreen(
 // -----------------------------------------------------------------------------
 // 4. ANA MENÜ İÇERİĞİ (Referans 1.png)
 // -----------------------------------------------------------------------------
-        // Başlık Alanı (Sabit ama temaya göre renk değiştiren arka plan)
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(28.dp))
-                .background(
-                    Brush.verticalGradient(
-                        colors = listOf(
-                            colors.primaryAccent.copy(alpha = 0.28f),
-                            colors.backgroundTop.copy(alpha = 0.45f),
-                            Color.Transparent
-                        )
-                    )
-                )
-                .padding(vertical = 22.dp),
-            contentAlignment = Alignment.Center
-        ) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(
-                    text = "Iris - 1.0",
-                    fontFamily = IrisFontFamily,
-                    fontSize = 44.sp,
-                    fontWeight = FontWeight.Light,
-                    color = colors.textPrimary,
-                    letterSpacing = 2.sp
-                )
-                Spacer(modifier = Modifier.height(6.dp))
-                Text(
-                    text = "Developed by Nevruz / Weiss2X",
-                    fontFamily = IrisFontFamily,
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.Normal,
-                    color = colors.textSecondary,
-                    letterSpacing = 0.5.sp
-                )
-            }
-        }
 
-        Spacer(modifier = Modifier.height(28.dp))
+@Composable
+private fun IrisHomeContent(
+    colors: IrisUiColors,
+    currentTheme: IrisThemeMode,
+    onThemeSelected: (IrisThemeMode) -> Unit,
+    irisTrackingEnabled: Boolean,
+    onIrisTrackingChange: (Boolean) -> Unit,
+    nightEyeComfortEnabled: Boolean,
+    onNightEyeComfortChange: (Boolean) -> Unit,
+    adaptiveSecurityEnabled: Boolean,
+    onAdaptiveSecurityChange: (Boolean) -> Unit,
+    hapticFeedbackEnabled: Boolean,
+    onHapticFeedbackChange: (Boolean) -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .statusBarsPadding()
+            .padding(horizontal = 20.dp)
+            .padding(top = 36.dp, bottom = 120.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        // Başlık Alanı
+        Text(
+            text = "Iris - 1.0",
+            fontSize = 44.sp,
+            fontWeight = FontWeight.Light,
+            color = colors.textPrimary,
+            letterSpacing = 2.sp
+        )
+        Spacer(modifier = Modifier.height(6.dp))
+        Text(
+            text = "Developed by Nevruz / Weiss2X",
+            fontSize = 14.sp,
+            color = colors.textSecondary,
+            letterSpacing = 0.5.sp
+        )
+
+        Spacer(modifier = Modifier.height(40.dp))
 
         // 1. Kart: Tema Seçici Çubuk (Frosted Glass, Material Design, Standard)
         IrisThemeSelectorCard(
@@ -384,12 +381,11 @@ fun IrisAppScreen(
 
         Spacer(modifier = Modifier.height(16.dp))
 
-        // 2. Kart: İris Takibi (Camgöbeği / Cyan ikon)
+        // 2. Kart: İris Takibi (Büyük / Vurgulu kart)
         IrisToggleCard(
             title = "Gerçek Zamanlı İris Takibi",
             subtitle = "Ön kamera ile mikro göz hareketlerini analiz eder",
             icon = Icons.Rounded.Visibility,
-            iconTint = Color(0xFF00E5FF),
             checked = irisTrackingEnabled,
             onCheckedChange = onIrisTrackingChange,
             colors = colors,
@@ -398,12 +394,11 @@ fun IrisAppScreen(
 
         Spacer(modifier = Modifier.height(14.dp))
 
-        // 3. Kart: Gece Göz Konforu (Kehribar / Altın ikon)
+        // 3. Kart: Gece Göz Konforu
         IrisToggleCard(
             title = "Göz Konforu Filtresi",
             subtitle = "Düşük ışıkta kontrastı yumuşatır",
             icon = Icons.Rounded.NightlightRound,
-            iconTint = Color(0xFFFFB74D),
             checked = nightEyeComfortEnabled,
             onCheckedChange = onNightEyeComfortChange,
             colors = colors
@@ -411,12 +406,11 @@ fun IrisAppScreen(
 
         Spacer(modifier = Modifier.height(14.dp))
 
-        // 4. Kart: Uyarlanabilir Kimlik Güvenliği (Zümrüt Yeşili ikon)
+        // 4. Kart: Uyarlanabilir Kimlik Güvenliği
         IrisToggleCard(
             title = "Uyarlanabilir Güvenlik",
             subtitle = "Kimlik belleği doğrulamasını aktif tutar",
             icon = Icons.Rounded.Security,
-            iconTint = Color(0xFF4CAF50),
             checked = adaptiveSecurityEnabled,
             onCheckedChange = onAdaptiveSecurityChange,
             colors = colors
@@ -424,12 +418,11 @@ fun IrisAppScreen(
 
         Spacer(modifier = Modifier.height(14.dp))
 
-        // 5. Kart: Dokunsal Geri Bildirim (Mor / Violet ikon)
+        // 5. Kart: Dokunsal Geri Bildirim
         IrisToggleCard(
             title = "Dokunsal Geri Bildirim",
             subtitle = "Geçişlerde hafif titreşim verir",
             icon = Icons.Rounded.Vibration,
-            iconTint = Color(0xFFCE93D8),
             checked = hapticFeedbackEnabled,
             onCheckedChange = onHapticFeedbackChange,
             colors = colors
@@ -463,7 +456,6 @@ private fun IrisThemeSelectorCard(
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(
                     text = "Arayüz Teması",
-                    fontFamily = IrisFontFamily,
                     color = colors.textPrimary,
                     fontWeight = FontWeight.SemiBold,
                     fontSize = 16.sp
@@ -512,7 +504,6 @@ private fun IrisThemeSelectorCard(
                             Spacer(modifier = Modifier.height(6.dp))
                             Text(
                                 text = mode.title.substringBefore(" "),
-                                fontFamily = IrisFontFamily,
                                 color = if (isSelected) colors.textPrimary else colors.textSecondary,
                                 fontSize = 12.sp,
                                 fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
@@ -534,7 +525,6 @@ private fun IrisToggleCard(
     title: String,
     subtitle: String,
     icon: ImageVector,
-    iconTint: Color,
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit,
     colors: IrisUiColors,
@@ -577,13 +567,13 @@ private fun IrisToggleCard(
                     modifier = Modifier
                         .size(40.dp)
                         .clip(CircleShape)
-                        .background(iconTint.copy(alpha = 0.16f)),
+                        .background(colors.primaryAccent.copy(alpha = 0.14f)),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
                         imageVector = icon,
                         contentDescription = null,
-                        tint = iconTint,
+                        tint = colors.primaryAccent,
                         modifier = Modifier.size(22.dp)
                     )
                 }
@@ -591,14 +581,12 @@ private fun IrisToggleCard(
                 Column {
                     Text(
                         text = title,
-                        fontFamily = IrisFontFamily,
                         color = colors.textPrimary,
                         fontSize = 16.sp,
                         fontWeight = FontWeight.Medium
                     )
                     Text(
                         text = subtitle,
-                        fontFamily = IrisFontFamily,
                         color = colors.textSecondary,
                         fontSize = 12.sp
                     )
@@ -668,67 +656,23 @@ private fun IrisCameraContent(
 // -----------------------------------------------------------------------------
 // 6. ALT YÜZEN NAVİGASYON ÇUBUĞU (Kapsül + Scalloped / Tırtıklı Şekil)
 // -----------------------------------------------------------------------------
-// 6. ALT YÜZEN NAVİGASYON ÇUBUĞU (Kapsül + Scalloped / Tırtıklı Şekil + Klasik M3)
-// -----------------------------------------------------------------------------
 
 @Composable
 private fun IrisFloatingBottomBar(
     currentTab: IrisTab,
-    currentTheme: IrisThemeMode,
     onTabSelected: (IrisTab) -> Unit,
     colors: IrisUiColors,
-    glowCenterX: Float,
-    glowAlpha: Float,
     modifier: Modifier = Modifier
 ) {
-    // Material Design seçiliyse klasik M3 NavigationBar görünümü
-    if (currentTheme == IrisThemeMode.MATERIAL) {
-        NavigationBar(
-            modifier = modifier.fillMaxWidth(),
-            containerColor = colors.navSurface,
-            tonalElevation = 8.dp
-        ) {
-            IrisTab.entries.forEach { tab ->
-                val selected = currentTab == tab
-                NavigationBarItem(
-                    selected = selected,
-                    onClick = { onTabSelected(tab) },
-                    icon = {
-                        Icon(
-                            imageVector = tab.icon,
-                            contentDescription = tab.label
-                        )
-                    },
-                    label = {
-                        Text(
-                            text = tab.label,
-                            fontFamily = IrisFontFamily,
-                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
-                        )
-                    },
-                    colors = NavigationBarItemDefaults.colors(
-                        selectedIconColor = colors.primaryAccent,
-                        selectedTextColor = colors.textPrimary,
-                        indicatorColor = colors.primaryAccent.copy(alpha = 0.22f),
-                        unselectedIconColor = colors.textSecondary,
-                        unselectedTextColor = colors.textSecondary
-                    )
-                )
-            }
-        }
-        return
-    }
-
-    // Frosted Glass & Standard için Morfolojik Geçiş + İç Parlama (Glow) Efekti
-    val homeWeight by animateFloatAsState(
-        targetValue = if (currentTab == IrisTab.HOME) 1f else 0.001f,
-        animationSpec = spring(stiffness = Spring.StiffnessMediumLow, dampingRatio = 0.78f),
-        label = "homeWeight"
+    val homeScale by animateFloatAsState(
+        targetValue = if (currentTab == IrisTab.HOME) 1f else 0.94f,
+        animationSpec = spring(dampingRatio = 0.6f),
+        label = "homeScale"
     )
-    val cameraWeight by animateFloatAsState(
-        targetValue = if (currentTab == IrisTab.CAMERA) 1f else 0.001f,
-        animationSpec = spring(stiffness = Spring.StiffnessMediumLow, dampingRatio = 0.78f),
-        label = "cameraWeight"
+    val cameraScale by animateFloatAsState(
+        targetValue = if (currentTab == IrisTab.CAMERA) 1f else 0.94f,
+        animationSpec = spring(dampingRatio = 0.6f),
+        label = "cameraScale"
     )
 
     Row(
@@ -737,36 +681,34 @@ private fun IrisFloatingBottomBar(
         verticalAlignment = Alignment.CenterVertically
     ) {
         if (currentTab == IrisTab.HOME) {
+            // Aktif Kapsül: Ana Menü
             ActivePillButton(
                 tab = IrisTab.HOME,
                 colors = colors,
-                glowCenterX = glowCenterX,
-                glowAlpha = glowAlpha,
                 onClick = { onTabSelected(IrisTab.HOME) },
-                modifier = Modifier.weight(homeWeight.coerceAtLeast(0.01f))
+                modifier = Modifier.weight(1f).scale(homeScale)
             )
+            // Pasif Tırtıklı Buton: Kamera
             ScallopedIconButton(
                 icon = IrisTab.CAMERA.icon,
                 colors = colors,
-                glowCenterX = glowCenterX,
-                glowAlpha = glowAlpha,
-                onClick = { onTabSelected(IrisTab.CAMERA) }
+                onClick = { onTabSelected(IrisTab.CAMERA) },
+                modifier = Modifier.scale(cameraScale)
             )
         } else {
+            // Pasif Tırtıklı Buton: Ana Menü
             ScallopedIconButton(
                 icon = IrisTab.HOME.icon,
                 colors = colors,
-                glowCenterX = glowCenterX,
-                glowAlpha = glowAlpha,
-                onClick = { onTabSelected(IrisTab.HOME) }
+                onClick = { onTabSelected(IrisTab.HOME) },
+                modifier = Modifier.scale(homeScale)
             )
+            // Aktif Kapsül: Test Kamerası
             ActivePillButton(
                 tab = IrisTab.CAMERA,
                 colors = colors,
-                glowCenterX = glowCenterX,
-                glowAlpha = glowAlpha,
                 onClick = { onTabSelected(IrisTab.CAMERA) },
-                modifier = Modifier.weight(cameraWeight.coerceAtLeast(0.01f))
+                modifier = Modifier.weight(1f).scale(cameraScale)
             )
         }
     }
@@ -776,8 +718,6 @@ private fun IrisFloatingBottomBar(
 private fun ActivePillButton(
     tab: IrisTab,
     colors: IrisUiColors,
-    glowCenterX: Float,
-    glowAlpha: Float,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -787,41 +727,22 @@ private fun ActivePillButton(
             .clip(CircleShape)
             .clickable(onClick = onClick),
         shape = CircleShape,
-        color = colors.navSurface,
-        border = BorderStroke(1.5.dp, colors.navBorder)
+        color = colors.cardSurface.copy(alpha = 0.92f),
+        border = BorderStroke(1.5.dp, colors.cardBorder)
     ) {
-        Box(modifier = Modifier.fillMaxSize()) {
-            // Navigasyon çubuğunun içinde parmağı takip eden parlama
-            Canvas(modifier = Modifier.fillMaxSize()) {
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        colors = listOf(
-                            colors.glowColor.copy(alpha = (colors.glowColor.alpha * glowAlpha).coerceIn(0f, 0.7f)),
-                            Color.Transparent
-                        ),
-                        center = Offset((glowCenterX % size.width).coerceIn(0f, size.width), size.height / 2f),
-                        radius = size.width * 0.75f
-                    ),
-                    radius = size.width * 0.75f,
-                    center = Offset((glowCenterX % size.width).coerceIn(0f, size.width), size.height / 2f)
-                )
-            }
-            Row(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(horizontal = 24.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.Center
-            ) {
-                if (tab == IrisTab.HOME) {
-                    Icon(tab.icon, contentDescription = tab.label, tint = colors.textPrimary, modifier = Modifier.size(28.dp))
-                    Spacer(modifier = Modifier.width(12.dp))
-                    Text(tab.label, fontFamily = IrisFontFamily, color = colors.textPrimary, fontSize = 18.sp, fontWeight = FontWeight.Medium)
-                } else {
-                    Text(tab.label, fontFamily = IrisFontFamily, color = colors.textPrimary, fontSize = 18.sp, fontWeight = FontWeight.Medium)
-                    Spacer(modifier = Modifier.width(12.dp))
-                    Icon(tab.icon, contentDescription = tab.label, tint = colors.textPrimary, modifier = Modifier.size(28.dp))
-                }
+        Row(
+            modifier = Modifier.padding(horizontal = 24.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center
+        ) {
+            if (tab == IrisTab.HOME) {
+                Icon(tab.icon, contentDescription = tab.label, tint = colors.textPrimary, modifier = Modifier.size(28.dp))
+                Spacer(modifier = Modifier.width(12.dp))
+                Text(tab.label, color = colors.textPrimary, fontSize = 18.sp, fontWeight = FontWeight.Medium)
+            } else {
+                Text(tab.label, color = colors.textPrimary, fontSize = 18.sp, fontWeight = FontWeight.Medium)
+                Spacer(modifier = Modifier.width(12.dp))
+                Icon(tab.icon, contentDescription = tab.label, tint = colors.textPrimary, modifier = Modifier.size(28.dp))
             }
         }
     }
@@ -831,8 +752,6 @@ private fun ActivePillButton(
 private fun ScallopedIconButton(
     icon: ImageVector,
     colors: IrisUiColors,
-    glowCenterX: Float,
-    glowAlpha: Float,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -843,24 +762,10 @@ private fun ScallopedIconButton(
             .clip(scallopedShape)
             .clickable(onClick = onClick),
         shape = scallopedShape,
-        color = colors.navSurface,
-        border = BorderStroke(1.5.dp, colors.navBorder)
+        color = colors.cardSurface.copy(alpha = 0.92f),
+        border = BorderStroke(1.5.dp, colors.cardBorder)
     ) {
         Box(contentAlignment = Alignment.Center) {
-            Canvas(modifier = Modifier.fillMaxSize()) {
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        colors = listOf(
-                            colors.glowColor.copy(alpha = (colors.glowColor.alpha * glowAlpha).coerceIn(0f, 0.7f)),
-                            Color.Transparent
-                        ),
-                        center = Offset(size.width / 2f, size.height / 2f),
-                        radius = size.maxDimension * 0.9f
-                    ),
-                    radius = size.maxDimension * 0.9f,
-                    center = Offset(size.width / 2f, size.height / 2f)
-                )
-            }
             Icon(
                 imageVector = icon,
                 contentDescription = null,
