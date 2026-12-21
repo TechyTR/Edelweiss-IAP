@@ -17,8 +17,8 @@ Android application ID: `com.nevruz.edelweiss.iap`
 ## Current experimental vision pipeline
 
 - CameraX supplies front-camera frames at a bounded analysis resolution. `STRATEGY_KEEP_ONLY_LATEST` prevents a frame backlog.
-- MediaPipe Face Landmarker currently performs the landmark pass on the face. IAP consumes the iris landmarks and small eye-centred regions for its primary measurements.
-- Left and right eye descriptors are evaluated independently against separate local profiles. The current native decision policy remains conservative and is not yet a validated observer detector.
+- MediaPipe Face Landmarker is configured to detect up to three faces. Eye-region features and face-continuity cues are computed only when exactly one face is present. Multi-face frames are treated as UNKNOWN, clear short-lived single-person continuity, and are excluded from enrollment/learning.
+- Left and right eye descriptors are evaluated independently against separate local profiles. Multiple faces are not yet tracked independently. Face count alone is not a privacy threat, and a calibrated gaze-to-screen estimator is not yet implemented; ambiguous multi-face frames therefore do not trigger a stranger alert.
 - Per-eye capture quality uses local exposure, contrast, sharpness, clipping and iris-size checks. Iris ID enrollment skips poor frames and continues collecting while the user remains on the Test Camera screen.
 - Enrollment requires at least 10 quality-qualified paired samples. It can collect up to 30 if the initial samples are inconsistent.
 - Frame-to-frame continuity compares a currently visible eye descriptor with the last directly verified USER frame, using normalized eye position and size as additional checks. A strong match can temporarily preserve USER through a short image-quality drop (1.2-second window); face geometry remains a secondary 2-second reacquisition cue. These volatile snapshots are session-only, are not persisted, and cannot update the enrolled profile. Continuity is not proof of identity and requires real-device false-acceptance testing.

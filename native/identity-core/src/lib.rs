@@ -359,6 +359,27 @@ impl PrototypeIrisEngine {
             && input.left_eye.is_some()
             && input.right_eye.is_some();
 
+        // A frame containing multiple people is ambiguous until per-face gaze
+        // tracking exists. Never assign the first detected person's eyes to the owner.
+        if input.face_count > 1 {
+            self.last_face_ms = Some(now);
+            self.verify_started_ms = None;
+            self.cooldown_until_ms = None;
+            self.stranger_confirmations = 0;
+            self.last_stranger_confirmation_ms = None;
+            self.state = PowerState::Watch;
+            return PrototypeFrameOutput {
+                state: PowerState::Watch,
+                overall_decision: MatchDecision::Unknown,
+                left_eye_eval: left_eval,
+                right_eye_eval: right_eval,
+                single_eye_stranger_alert: false,
+                deep_analysis_enabled: false,
+                memory_samples: self.memory.len(),
+                next_poll_interval_ms: pol.base_poll_ms,
+            };
+        }
+
         if let Some(until) = self.cooldown_until_ms {
             if now < until {
                 self.state = PowerState::Cooldown;
@@ -548,6 +569,27 @@ mod tests {
         let output = engine.step(frame(300, Some(eye(0.2)), Some(eye(0.3))));
         assert_eq!(output.overall_decision, MatchDecision::Stranger);
         assert!(!output.single_eye_stranger_alert);
+    }
+
+    #[test]
+    fn multiple_faces_force_unknown_and_reset_stranger_confirmation() {
+        let mut engine = PrototypeIrisEngine::default();
+
+        for t in [100, 200] {
+            let output = engine.step(frame(t, Some(eye(0.2)), Some(eye(0.3))));
+            assert_eq!(output.overall_decision, MatchDecision::Unknown);
+        }
+
+        let mut multiple = frame(300, Some(eye(0.2)), Some(eye(0.3)));
+        multiple.face_count = 2;
+        let ambiguous = engine.step(multiple);
+        assert_eq!(ambiguous.overall_decision, MatchDecision::Unknown);
+        assert!(!ambiguous.single_eye_stranger_alert);
+
+        for t in [400, 500] {
+            let output = engine.step(frame(t, Some(eye(0.2)), Some(eye(0.3))));
+            assert_eq!(output.overall_decision, MatchDecision::Unknown);
+        }
     }
 
     #[test]

@@ -2,6 +2,7 @@ package com.nevruz.edelweiss.iap.core.vision
 
 enum class IrisCaptureQuality(val messageTr: String) {
     NO_FACE("Göz referansı bulunamadı; kameraya hizalan."),
+    MULTIPLE_FACES("Birden fazla yüz algılandı; kişi takibi belirsiz, tehdit kararı verilmedi."),
     EYES_NOT_VISIBLE("Göz/iris noktaları algılanamadı; kameraya hizalan."),
     SINGLE_EYE_READY("Tek göz bölgesi yeterli; diğer göz yeniden hizalanmalı."),
     TOO_DARK("Göz bölgesi karanlık; ortam ışığını artır."),
@@ -20,6 +21,7 @@ object IrisCaptureQualityEvaluator {
     private const val MIN_SHARPNESS = 0.12f
 
     fun evaluate(frame: IrisFrameResult): IrisCaptureQuality {
+        if (frame.faceCount > 1) return IrisCaptureQuality.MULTIPLE_FACES
         if (frame.faceCount <= 0) return IrisCaptureQuality.NO_FACE
         if (frame.eyes.isEmpty()) return IrisCaptureQuality.EYES_NOT_VISIBLE
         if (frame.eyes.all { it.meanLuma < 35 }) return IrisCaptureQuality.TOO_DARK

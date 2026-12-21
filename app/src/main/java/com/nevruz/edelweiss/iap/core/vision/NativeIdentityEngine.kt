@@ -265,7 +265,7 @@ class NativeIdentityEngine(
             lastVerifiedFrameAtMs = nowForTracking
         }
 
-        if (frame.faceCount == 0) {
+        if (frame.faceCount != 1) {
             lastVerifiedFaceGeometry = null
             lastVerifiedFaceAtMs = 0L
             lastVerifiedEyeFeatures = emptyMap()
@@ -276,10 +276,10 @@ class NativeIdentityEngine(
 
         val withinFaceWindow = nowForTracking - lastVerifiedFaceAtMs in 0L..FACE_CONTINUITY_WINDOW_MS
         val noPairedEyeVerification = left == null || right == null
-        val faceContinuity = !directlyVerifiedUser && noPairedEyeVerification &&
+        val faceContinuity = frame.faceCount == 1 && !directlyVerifiedUser && noPairedEyeVerification &&
             withinFaceWindow && frame.faceSupport != null &&
             lastVerifiedFaceGeometry?.resembles(frame.faceSupport) == true
-        val faceGeometryChanged = !directlyVerifiedUser && noPairedEyeVerification &&
+        val faceGeometryChanged = frame.faceCount == 1 && !directlyVerifiedUser && noPairedEyeVerification &&
             withinFaceWindow && frame.faceSupport != null &&
             lastVerifiedFaceGeometry?.resembles(frame.faceSupport) == false
 
@@ -288,7 +288,7 @@ class NativeIdentityEngine(
         // descriptor match and stable normalized position/size within a short window.
         val withinFrameWindow = lastVerifiedFrameAtMs != 0L &&
             nowForTracking - lastVerifiedFrameAtMs in 0L..FRAME_CONTINUITY_WINDOW_MS
-        val frameContinuity = !directlyVerifiedUser && decision == DECISION_UNKNOWN &&
+        val frameContinuity = frame.faceCount == 1 && !directlyVerifiedUser && decision == DECISION_UNKNOWN &&
             withinFrameWindow && frame.eyes.any { eye ->
                 val previous = lastVerifiedEyeFeatures[eye.side]
                 val previousPosition = lastVerifiedEyePositions[eye.side]

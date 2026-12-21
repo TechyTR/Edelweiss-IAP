@@ -106,7 +106,7 @@ class IrisLandmarkAnalyzer(
         val options = FaceLandmarker.FaceLandmarkerOptions.builder()
             .setBaseOptions(BaseOptions.builder().setModelAssetPath("face_landmarker.task").build())
             .setRunningMode(RunningMode.VIDEO)
-            .setNumFaces(1)
+            .setNumFaces(MAX_DETECTED_FACES)
             .setMinFaceDetectionConfidence(0.55f)
             .setMinFacePresenceConfidence(0.55f)
             .setMinTrackingConfidence(0.55f)
@@ -141,7 +141,7 @@ class IrisLandmarkAnalyzer(
                 val result = landmarker.detectForVideo(mpImage, timestamp)
                 val faces = result.faceLandmarks()
                 val face = faces.firstOrNull()
-                val eyes = if (face != null && face.size >= 478) {
+                val eyes = if (faces.size == 1 && face != null && face.size >= 478) {
                     listOfNotNull(
                         irisPoint(face, 468, 469, 471, bitmap),
                         irisPoint(face, 473, 474, 476, bitmap)
@@ -165,7 +165,7 @@ class IrisLandmarkAnalyzer(
                             lumaQualityScore = eyeQuality,
                             singleEyeMode = eyes.size == 1,
                             lumaStdDev = luma.standardDeviation,
-                            faceSupport = face?.let { extractFaceSupport(it) }
+                            faceSupport = if (faces.size == 1) face?.let { extractFaceSupport(it) } else null
                         )
                     )
                 }
@@ -359,5 +359,10 @@ class IrisLandmarkAnalyzer(
     fun close() {
         closed = true
         landmarker.close()
+    }
+
+    companion object {
+        // Bounded to keep multi-face detection practical on mobile CPUs.
+        private const val MAX_DETECTED_FACES = 3
     }
 }
