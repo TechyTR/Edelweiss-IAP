@@ -2,7 +2,7 @@ name: Android CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, "architecture/adaptive-iris-engine"]
   pull_request:
     branches: [main]
   workflow_dispatch:
@@ -28,9 +28,9 @@ jobs:
         run: python3 -m py_compile tools/validate_model.py
 
   build:
-    name: Build debug APK
+    name: Build debug APK with Rust identity core
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 35
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -46,6 +46,16 @@ jobs:
       - name: Install Android build components
         run: |
           sdkmanager "platforms;android-35" "build-tools;35.0.0" "cmake;3.22.1" "ndk;27.2.12479018"
+      - name: Set up Rust Android target
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+      - name: Build Rust identity core for Android arm64
+        run: |
+          export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/27.2.12479018"
+          export TOOLCHAIN="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$TOOLCHAIN/aarch64-linux-android29-clang"
+          cargo build --manifest-path native/identity-core/Cargo.toml --release --target aarch64-linux-android
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
