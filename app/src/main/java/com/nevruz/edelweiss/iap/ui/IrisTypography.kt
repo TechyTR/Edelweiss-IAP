@@ -14,4 +14,27 @@ val IrisFontFamily = FontFamily(
     Font(R.font.plusjakartasans_bolditalic, FontWeight.Bold, FontStyle.Italic)
 )
 
-val IrisTypography = Typography(defaultFontFamily = IrisFontFamily)
+private fun androidx.compose.ui.text.TextStyle.withIrisFont() =
+    copy(fontFamily = IrisFontFamily)
+
+private val BaseIrisTypography = Typography()
+
+// Material 3 Typography does not expose a defaultFontFamily constructor argument.
+// Apply the bundled family to every semantic text style instead.
+val IrisTypography = Typography(
+    displayLarge = BaseIrisTypography.displayLarge.withIrisFont(),
+    displayMedium = BaseIrisTypography.displayMedium.withIrisFont(),
+    displaySmall = BaseIrisTypography.displaySmall.withIrisFont(),
+    headlineLarge = BaseIrisTypography.headlineLarge.withIrisFont(),
+    headlineMedium = BaseIrisTypography.headlineMedium.withIrisFont(),
+    headlineSmall = BaseIrisTypography.headlineSmall.withIrisFont(),
+    titleLarge = BaseIrisTypography.titleLarge.withIrisFont(),
+    titleMedium = BaseIrisTypography.titleMedium.withIrisFont(),
+    titleSmall = BaseIrisTypography.titleSmall.withIrisFont(),
+    bodyLarge = BaseIrisTypography.bodyLarge.withIrisFont(),
+    bodyMedium = BaseIrisTypography.bodyMedium.withIrisFont(),
+    bodySmall = BaseIrisTypography.bodySmall.withIrisFont(),
+    labelLarge = BaseIrisTypography.labelLarge.withIrisFont(),
+    labelMedium = BaseIrisTypography.labelMedium.withIrisFont(),
+    labelSmall = BaseIrisTypography.labelSmall.withIrisFont()
+)
