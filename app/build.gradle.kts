@@ -3,6 +3,7 @@ plugins {
     id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
 }
+
 android {
     namespace = "com.nevruz.edelweiss.iap"
     compileSdk = 35
@@ -34,6 +35,37 @@ android {
         cmake { path = file("src/main/cpp/CMakeLists.txt"); version = "3.22.1" }
     }
 }
+
+// Android resource names cannot contain hyphens. Normalize the supplied font
+// filenames before AGP merges resources so CI and local Android Studio builds
+// resolve the existing R.font.plusjakartasans_* references.
+val normalizeFontResourceNames = tasks.register("normalizeFontResourceNames") {
+    doLast {
+        val fontDir = file("src/main/res/font")
+        val renames = mapOf(
+            "plusjakartasans-regular.ttf" to "plusjakartasans_regular.ttf",
+            "plusjakartasans-medium.ttf" to "plusjakartasans_medium.ttf",
+            "plusjakartasans-bold.ttf" to "plusjakartasans_bold.ttf",
+            "plusjakartasans-bolditalic.ttf" to "plusjakartasans_bolditalic.ttf"
+        )
+        renames.forEach { (oldName, newName) ->
+            val oldFile = fontDir.resolve(oldName)
+            val newFile = fontDir.resolve(newName)
+            if (oldFile.exists() && !newFile.exists()) {
+                check(oldFile.renameTo(newFile)) {
+                    "Could not rename font resource $oldName to $newName"
+                }
+            }
+        }
+    }
+}
+
+tasks.configureEach {
+    if (name.startsWith("merge") && name.endsWith("Resources")) {
+        dependsOn(normalizeFontResourceNames)
+    }
+}
+
 dependencies {
     implementation("androidx.core:core-ktx:1.15.0")
     implementation("androidx.activity:activity-compose:1.10.1")
