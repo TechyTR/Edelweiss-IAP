@@ -7,6 +7,7 @@ import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
@@ -14,34 +15,37 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import com.nevruz.edelweiss.iap.core.vision.IrisFrameResult
 import com.nevruz.edelweiss.iap.core.vision.IrisLandmarkAnalyzer
 import java.util.concurrent.Executors
 
+/**
+ * Camera preview and MediaPipe landmark analysis.
+ * Native RGB/JNI feature extraction remains isolated until the camera analysis
+ * path is verified on-device.
+ */
 @Composable
 fun FrontCameraPreview(
     modifier: Modifier = Modifier,
-    onIrisFrame: (IrisFrameResult) -> Unit,
+    onIrisFrame: (com.nevruz.edelweiss.iap.core.vision.IrisFrameResult) -> Unit,
     onCameraError: (Exception) -> Unit
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
-    val latestFrame = rememberUpdatedState(onIrisFrame)
-    val latestError = rememberUpdatedState(onCameraError)
-    val cameraExecutor = remember { Executors.newSingleThreadExecutor() }
+    val currentOnIrisFrame by rememberUpdatedState(onIrisFrame)
+    val currentOnCameraError by rememberUpdatedState(onCameraError)
     val previewView = remember {
         PreviewView(context).apply {
-            implementationMode = PreviewView.ImplementationMode.PERFORMANCE
+            implementationMode = PreviewView.ImplementationMode.COMPATIBLE
             scaleType = PreviewView.ScaleType.FILL_CENTER
         }
     }
-
-    DisposableEffect(previewView, lifecycleOwner, cameraExecutor) {
+    DisposableEffect(previewView, lifecycleOwner) {
+        val analysisExecutor = Executors.newSingleThreadExecutor()
         val future = ProcessCameraProvider.getInstance(context)
         var disposed = false
         var provider: ProcessCameraProvider? = null
-        var preview: Preview? = null
-        var analysis: ImageAnalysis? = null
+        var previewUseCase: Preview? = null
+        var analysisUseCase: ImageAnalysis? = null
         var analyzer: IrisLandmarkAnalyzer? = null
 
         future.addListener({
@@ -49,57 +53,54 @@ fun FrontCameraPreview(
             try {
                 val cameraProvider = future.get()
                 if (disposed) return@addListener
-                provider = cameraProvider
 
-                val previewUseCase = Preview.Builder().build().also {
+                val preview = Preview.Builder().build().also {
                     it.setSurfaceProvider(previewView.surfaceProvider)
                 }
-                val analysisUseCase = ImageAnalysis.Builder()
-                    .setTargetResolution(android.util.Size(1280, 720))
+                val analysis = ImageAnalysis.Builder()
+                    .setTargetResolution(android.util.Size(640, 480))
                     .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
                     .build()
-                val irisAnalyzer = IrisLandmarkAnalyzer(
+
+                // MediaPipe model is supplied and checksum-verified by CI.
+                val landmarkAnalyzer = IrisLandmarkAnalyzer(
                     context = context,
-                    onResult = { latestFrame.value(it) },
-                    onError = { latestError.value(it) }
+                    onResult = { result -> currentOnIrisFrame(result) },
+                    onError = { error -> currentOnCameraError(error) }
                 )
-                preview = previewUseCase
-                analysis = analysisUseCase
-                analyzer = irisAnalyzer
-                analysisUseCase.setAnalyzer(cameraExecutor, irisAnalyzer)
+                analysis.setAnalyzer(analysisExecutor, landmarkAnalyzer)
+
+                previewUseCase = preview
+                analysisUseCase = analysis
+                analyzer = landmarkAnalyzer
+                provider = cameraProvider
+
                 cameraProvider.bindToLifecycle(
                     lifecycleOwner,
                     CameraSelector.DEFAULT_FRONT_CAMERA,
-                    previewUseCase,
-                    analysisUseCase
+                    preview,
+                    analysis
                 )
             } catch (error: Exception) {
-                analysis?.clearAnalyzer()
-                val toClose = analyzer
-                if (toClose != null) {
-                    cameraExecutor.execute { toClose.close() }
-                }
-                latestError.value(error)
+                analysisUseCase?.clearAnalyzer()
+                analyzer?.close()
+                currentOnCameraError(error)
             }
         }, ContextCompat.getMainExecutor(context))
 
         onDispose {
             disposed = true
-            analysis?.clearAnalyzer()
+            analysisUseCase?.clearAnalyzer()
             val p = provider
-            val previewUseCase = preview
-            val analysisUseCase = analysis
             if (p != null) {
-                if (previewUseCase != null) p.unbind(previewUseCase)
-                if (analysisUseCase != null) p.unbind(analysisUseCase)
+                val uses = listOfNotNull(previewUseCase, analysisUseCase)
+                if (uses.isNotEmpty()) p.unbind(*uses.toTypedArray())
             }
-
-            // Close MediaPipe only after any in-flight analyzer task has finished.
             val toClose = analyzer
-            if (toClose != null && !cameraExecutor.isShutdown) {
-                cameraExecutor.execute { toClose.close() }
+            if (toClose != null && !analysisExecutor.isShutdown) {
+                analysisExecutor.execute { toClose.close() }
             }
-            cameraExecutor.shutdown()
+            analysisExecutor.shutdown()
         }
     }
 

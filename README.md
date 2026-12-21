@@ -11,29 +11,32 @@ Android application ID: `com.nevruz.edelweiss.iap`
 
 ## Localized application name
 
-- Turkish device language (`values-tr`): **Göz Gizliliği**
+- Turkish device language (`values-tr`): **Göz Algılayıcısı**
 - All other languages (default `values`): **Iris Privacy**
 
-## Prototype 0.2
+## Current experimental vision pipeline
 
-The app requests front-camera permission, displays the preview, and performs on-device face-presence detection using ML Kit.
+- CameraX supplies front-camera frames at a bounded analysis resolution. `STRATEGY_KEEP_ONLY_LATEST` prevents a frame backlog.
+- MediaPipe Face Landmarker currently performs the landmark pass on the face. IAP consumes the iris landmarks and small eye-centred regions for its primary measurements.
+- Left and right eye descriptors are evaluated independently against separate local profiles. The current native decision policy remains conservative and is not yet a validated observer detector.
+- Per-eye capture quality uses local exposure, contrast, sharpness, clipping and iris-size checks. Iris ID enrollment skips poor frames and continues collecting while the user remains on the Test Camera screen.
+- Enrollment requires at least 10 quality-qualified paired samples. It can collect up to 30 if the initial samples are inconsistent.
+- Frame-to-frame continuity compares a currently visible eye descriptor with the last directly verified USER frame, using normalized eye position and size as additional checks. A strong match can temporarily preserve USER through a short image-quality drop (1.2-second window); face geometry remains a secondary 2-second reacquisition cue. These volatile snapshots are session-only, are not persisted, and cannot update the enrolled profile. Continuity is not proof of identity and requires real-device false-acceptance testing.
+- The face contour, jaw ratio, face aspect ratio, eye spacing and chin position are secondary, short-lived tracking cues only. They can help reacquire the same face briefly or signal that the visible face changed while eye data is unavailable. They are not saved as identity templates.
+- The current RGB eye descriptor is experimental visual matching, not validated iris biometrics and not a replacement for Android BiometricPrompt.
 
-The analyzer is configured for:
-- 480 × 360 analysis frames.
-- `STRATEGY_KEEP_ONLY_LATEST` to avoid building a frame backlog.
-- Fast face-detection mode, without landmarks or contours.
-- At most one analysis start every 400 ms.
+## On-device memory and privacy
 
-The UI currently reports the number of faces detected. It does **not** identify who a person is. USER/STRANGER classification requires a separate face-embedding model, explicit enrollment, and local matching. Until that matcher is implemented and validated, uncertain results must remain UNKNOWN.
+- The base left/right templates and accepted paired learning samples are stored locally in app-private storage.
+- Template data is encrypted with AES-GCM using an Android Keystore key.
+- The learned sample set is bounded to 31 paired samples and samples older than 30 days are automatically discarded. The initial enrollment templates remain until the user clears or replaces the profile.
+- Continuous learning is restricted to high-quality paired USER decisions in the configured home context. STRANGER and UNKNOWN observations are never added to the USER profile.
+- The Learning Log stores decision summaries and per-eye quality/similarity values. Users can delete individual records; if a record represents a learned sample, the paired sample is removed from both eye memories as well.
+- Raw camera frames and face images are not written to persistent storage. Camera analysis is permission-based and visible while the Test Camera screen is active.
 
-## Lightweight architecture
+## Validation status
 
-- Kotlin: Android lifecycle, permissions, CameraX, ML Kit integration, and UI.
-- ML Kit: face presence detection on-device.
-- C++20: reserved for measured performance-sensitive processing; it is not placed in the camera path without evidence of a benefit.
-- A neural inference runtime is intentionally deferred until the embedding model is selected. This avoids increasing the initial APK size with an unused dependency.
-
-Camera analysis runs at low resolution and is throttled. Camera use is visible and permission-based. Face data should remain on-device and should not be uploaded.
+The engine is still experimental. Passing Rust tests or producing an APK does not establish recognition accuracy. Real-device testing must measure false acceptance, false rejection, UNKNOWN rate, latency, frame drops, memory use and battery impact with voluntary, consent-based participants. Do not present unmeasured accuracy claims.
 
 ## Launcher icon assets
 
@@ -48,3 +51,13 @@ Android 8+ uses adaptive icons and the platform launcher mask. Android 13+ recei
 ## Build
 
 Open the repository in Android Studio with JDK 17 and Android SDK 35 installed. CMake 3.22.1 is used for the existing native library.
+
+## License
+
+The original project source code is licensed under **GNU General Public License v3.0 only (GPL-3.0-only)**.
+See [LICENSE](LICENSE) for the full license text.
+
+If you distribute a modified version of this project, GPL-3.0 requires you to
+provide recipients the corresponding source code under the same license.
+Third-party libraries, models, and external assets remain subject to their
+own licenses and notices. See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

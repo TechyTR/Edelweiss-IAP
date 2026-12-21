@@ -5,7 +5,7 @@
     <string name="status_no_face">Yüz algılanmadı</string>
     <string name="status_one_face">Bir yüz algılandı</string>
     <string name="status_multiple_faces">Birden fazla yüz algılandı</string>
-    <string name="app_name">Göz Gizliliği</string>
+    <string name="app_name">Göz Algılayıcısı</string>
     <string name="camera_permission_title">Kamera izni gerekli</string>
     <string name="camera_permission_message">Cihaz üzerinde yüz algılamayı başlatmak için kamera erişimine izin ver.</string>
     <string name="grant_camera_permission">Kameraya izin ver</string>
