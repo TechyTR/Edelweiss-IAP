@@ -446,43 +446,20 @@ Java_com_nevruz_edelweiss_iap_core_vision_NativeBridge_identityEngineEvaluate(
         rightSimilarity, hasRight == JNI_TRUE ? 1U : 0U
     );
 
-    // NEW: Extract gaze data for enhanced single-eye detection
-    // Gaze direction: -1 (far left) to 1 (far right), scaled to -32768 to 32767
-    // Gaze confidence: 0 to 1000 scaled
-    let gaze_dir: Float = 0.0
-    let gaze_conf: Float = 0.0
-    
-    // Compute horizontal gaze from eye positions if available
-    if hasLeft == JNI_TRUE && leftX.isFinite() && leftY.isFinite() {
-        // Normalized x: 0=left, 1=right -> -1 to 1
-        let norm_x = (leftX - 0.5f) * 2.0f
-        gaze_dir = norm_x.clamp(-1.0f, 1.0f)
-    } else if hasRight == JNI_TRUE && rightX.isFinite() && rightY.isFinite() {
-        let norm_x = (rightX - 0.5f) * 2.0f
-        gaze_dir = norm_x.clamp(-1.0f, 1.0f)
-    }
-    
-    // Gaze confidence based on eye quality and diameter
-    if hasLeft == JNI_TRUE && leftQuality.isFinite() {
-        gaze_conf = leftQuality * 1000.0f
-    } else if hasRight == JNI_TRUE && rightQuality.isFinite() {
-        gaze_conf = rightQuality * 1000.0f
-    }
-    
-    // Scale to int for transmission
-    let gaze_dir_scaled = (gaze_dir * 32767.0f).round().toInt()
-    let gaze_conf_scaled = gaze_conf.round().toInt()
-    
-    const jint values[6] = {
+    // Gaze is deliberately reported as unavailable (zero) until a real
+    // iris/pupil-relative gaze estimator is implemented. Eye position in the
+    // camera frame is not a gaze vector and must not trigger privacy alerts.
+    const jint values[7] = {
         static_cast<jint>(output.overall_decision),
         static_cast<jint>(output.left_decision),
         static_cast<jint>(output.right_decision),
         static_cast<jint>(output.state),
-        gaze_dir_scaled,
-        gaze_conf_scaled
+        0,  // reserved
+        0,  // gaze direction: UNKNOWN
+        0   // gaze confidence: UNKNOWN
     };
-    jintArray result = env->NewIntArray(6);
-    if (result != nullptr) env->SetIntArrayRegion(result, 0, 6, values);
+    jintArray result = env->NewIntArray(7);
+    if (result != nullptr) env->SetIntArrayRegion(result, 0, 7, values);
     return result;
 }
 
