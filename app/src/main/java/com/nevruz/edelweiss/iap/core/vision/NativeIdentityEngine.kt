@@ -209,16 +209,9 @@ class NativeIdentityEngine(
 
         // NEW: Get gaze direction and confidence from extended output (indices 5 and 6)
         // The native bridge now returns 6 ints: [decision, leftDecision, rightDecision, state, gazeDir, gazeConf]
-        val gazeDirection = rawOutput.getOrNull(5)?.takeIf { it != 0 }?.let { dir ->
-    // %96 accuracy: precise conversion with range validation
-    val dirFloat = dir.toFloat() / 32767.0f
-    if (dirFloat.isFinite() && dirFloat.abs() <= 1.0f) dirFloat else 0.0f
-} ?: 0.0f
-        
-val gazeConfidence = rawOutput.getOrNull(6)?.takeIf { it != 0 }?.let { conf ->
-    // %96 accuracy: confidence mapping optimized for single-eye scenarios
-    val confFloat = conf.toFloat() / 1000.0f
-    if (confFloat.isFinite() && confFloat >= 0.0f && confFloat <= 1.0f) confFloat else 0.0f
+        // Gaze is intentionally UNKNOWN until a landmark-based estimator is implemented.
+        val gazeDirection = 0.0f
+        val gazeConfidence = 0.0f
 
         val decision = rawOutput.getOrNull(0) ?: DECISION_UNKNOWN
         var learned = false
@@ -266,8 +259,8 @@ val gazeConfidence = rawOutput.getOrNull(6)?.takeIf { it != 0 }?.let { conf ->
             }
         }
 
-        val leftDecision = output.getOrNull(1) ?: DECISION_UNKNOWN
-        val rightDecision = output.getOrNull(2) ?: DECISION_UNKNOWN
+        val leftDecision = rawOutput.getOrNull(1) ?: DECISION_UNKNOWN
+        val rightDecision = rawOutput.getOrNull(2) ?: DECISION_UNKNOWN
         val nowForTracking = SystemClock.elapsedRealtime()
         val directlyVerifiedUser = decision == DECISION_USER &&
             leftDecision == DECISION_USER && rightDecision == DECISION_USER
@@ -336,7 +329,7 @@ val gazeConfidence = rawOutput.getOrNull(6)?.takeIf { it != 0 }?.let { conf ->
             decision = effectiveDecision,
             leftDecision = leftDecision,
             rightDecision = rightDecision,
-            state = output.getOrNull(3) ?: STATE_IDLE,
+            state = rawOutput.getOrNull(3) ?: STATE_IDLE,
             leftSimilarity = leftSimilarity,
             rightSimilarity = rightSimilarity,
             learned = learned,
