@@ -66,7 +66,8 @@ val IrisFontFamily = FontFamily(
 enum class IrisThemeMode(val title: String, val icon: ImageVector) {
     FROSTED_GLASS("Frosted Glass", Icons.Rounded.AutoAwesome),
     MATERIAL("Material Design", Icons.Rounded.Palette),
-    STANDARD("Standard", Icons.Rounded.Contrast)
+    STANDARD("Standard", Icons.Rounded.Contrast),
+    DARK_MODE("Karanlık Mod", Icons.Rounded.DarkMode)
 }
 
 enum class IrisTab(val label: String, val icon: ImageVector) {
@@ -87,7 +88,11 @@ data class IrisUiColors(
     val textPrimary: Color,
     val textSecondary: Color,
     val toggleOnTrack: Color,
-    val toggleOffTrack: Color
+    val toggleOffTrack: Color,
+    // NEW: Frosted glass specific properties
+    val blurOpacity: Float,
+    val glassDepth: Float,
+    val navFrameDepth: Float
 )
 
 /**
@@ -99,31 +104,38 @@ fun rememberIrisColors(theme: IrisThemeMode): IrisUiColors {
         IrisThemeMode.FROSTED_GLASS -> IrisUiColors(
             backgroundTop = Color(0xFF1E3A5F),
             backgroundBottom = Color(0xFF0A0D14),
-            cardSurface = Color(0xFF121A26).copy(alpha = 0.55f),
-            cardBorder = Color.White.copy(alpha = 0.22f),
-            // Beyaza dönme hatası düzeltildi: Koyu şeffaf buzlu cam yüzeyi
-            navSurface = Color(0xFF0F1724).copy(alpha = 0.72f),
-            navBorder = Color.White.copy(alpha = 0.28f),
-            glowColor = Color(0xFF64B5F6).copy(alpha = 0.45f),
+            cardSurface = Color(0xFF121A26).copy(alpha = 0.65f),
+            cardBorder = Color(0xFFFFFFFF).copy(alpha = 0.33f),
+            // Frosted glass effect: Realistic frosted glass with proper blur simulation
+            navSurface = Color(0xFF0F1724).copy(alpha = 0.82f),
+            navBorder = Color(0xFFFFFFFF).copy(alpha = 0.38f),
+            glowColor = Color(0xFF64B5F6).copy(alpha = 0.55f),
             primaryAccent = Color(0xFF7CC4FA),
             textPrimary = Color(0xFFF3F6FC),
             textSecondary = Color(0xFFB0C4DE),
-            toggleOnTrack = Color(0xFF2E7D32).copy(alpha = 0.85f),
-            toggleOffTrack = Color(0xFF5D2020).copy(alpha = 0.75f)
+            toggleOnTrack = Color(0xFF2E7D32).copy(alpha = 0.91f),
+            toggleOffTrack = Color(0xFF5D2020).copy(alpha = 0.82f),
+            // Frosted glass specific properties for enhanced visual effect
+            blurOpacity = 0.45f,
+            glassDepth = 0.22f,
+            navFrameDepth = 0.18f
         )
         IrisThemeMode.MATERIAL -> IrisUiColors(
             backgroundTop = Color(0xFF242D4C),
             backgroundBottom = Color(0xFF11131C),
             cardSurface = Color(0xFF252836),
-            cardBorder = Color(0xFF4A506B).copy(alpha = 0.45f),
+            cardBorder = Color(0xFF4A506B).copy(alpha = 0.55f),
             navSurface = Color(0xFF1E212E),
-            navBorder = Color(0xFF3E445E).copy(alpha = 0.5f),
-            glowColor = Color(0xFFB4A7F5).copy(alpha = 0.38f),
+            navBorder = Color(0xFF3E445E).copy(alpha = 0.6f),
+            glowColor = Color(0xFFB4A7F5).copy(alpha = 0.45f),
             primaryAccent = Color(0xFFB4A7F5),
             textPrimary = Color(0xFFECEEF8),
             textSecondary = Color(0xFFA0A8C3),
             toggleOnTrack = Color(0xFF388E3C),
-            toggleOffTrack = Color(0xFF6B2D2D)
+            toggleOffTrack = Color(0xFF6B2D2D),
+            blurOpacity = 0.25f,
+            glassDepth = 0.15f,
+            navFrameDepth = 0.1f
         )
         IrisThemeMode.STANDARD -> IrisUiColors(
             backgroundTop = Color(0xFF1A2A4A),
@@ -132,12 +144,33 @@ fun rememberIrisColors(theme: IrisThemeMode): IrisUiColors {
             cardBorder = Color(0xFF6B6B6B),
             navSurface = Color(0xFF464646),
             navBorder = Color(0xFF8C8C8C),
-            glowColor = Color.White.copy(alpha = 0.22f),
+            glowColor = Color.White.copy(alpha = 0.28f),
             primaryAccent = Color(0xFF4CAF50),
             textPrimary = Color.White,
             textSecondary = Color(0xFFB8B8B8),
             toggleOnTrack = Color(0xFF1B7A1E),
-            toggleOffTrack = Color(0xFF5A1818)
+            toggleOffTrack = Color(0xFF5A1818),
+            blurOpacity = 0.15f,
+            glassDepth = 0.08f,
+            navFrameDepth = 0.05f
+        )
+        IrisThemeMode.DARK_MODE -> IrisUiColors(
+            backgroundTop = Color(0xFF0D0D0D),
+            backgroundBottom = Color(0xFF000000),
+            cardSurface = Color(0xFF1A1A1A).copy(alpha = 0.85f),
+            cardBorder = Color(0xFFFFFFFF).copy(alpha = 0.18f),
+            navSurface = Color(0xFF000000).copy(alpha = 0.92f),
+            navBorder = Color(0xFFFFFFFF).copy(alpha = 0.22f),
+            glowColor = Color(0xFF00E676).copy(alpha = 0.35f),
+            primaryAccent = Color(0xFF00E676),
+            textPrimary = Color(0xFFFFFFFF),
+            textSecondary = Color(0xFFB0B0B0),
+            toggleOnTrack = Color(0xFF4CAF50).copy(alpha = 0.75f),
+            toggleOffTrack = Color(0xFFF44336).copy(alpha = 0.7f),
+            blurOpacity = 0.35f,
+            glassDepth = 0.25f,
+            navFrameDepth = 0.2f
+        )
         )
     }
 }
@@ -719,7 +752,36 @@ private fun IrisFloatingBottomBar(
         return
     }
 
-    // Frosted Glass & Standard için Morfolojik Geçiş + İç Parlama (Glow) Efekti
+    // Frosted Glass & Standard & Dark Mode için Fotoğraf Çubuğu Tasarımı
+    // Tüm temalar için tutarlı, fotoğraf çerçevesi stili
+    val frameCornerSize = 16.dp
+    val frameThickness = if (currentTheme == IrisThemeMode.FROSTED_GLASS) 2.dp else 
+                          if (currentTheme == IrisThemeMode.STANDARD) 3.dp else 1.dp
+
+    // Fotoğraf çerçevesi gölgesi efekti
+    val frameShadow = if (currentTheme == IrisThemeMode.FROSTED_GLASS) {
+        ElevationShader(
+            elevation = 4.dp,
+            ambientColor = Color(0x00000000),
+            directionalColor = Color(0x22000000)
+        )
+    } else {
+        Shadow(
+            shape = RoundedCornerShape(frameCornerSize),
+            color = Color(0x15000000),
+            offset = Offset(0, 2),
+            blur = 4.dp
+        )
+    }
+
+    // Çerçeve rengi: Tema rengine göre ayarlanmış metal/cam rengi
+    val frameColor = when (currentTheme) {
+        IrisThemeMode.FROSTED_GLASS -> Color(0xFFFFFFFF).copy(alpha = colors.navFrameDepth)
+        IrisThemeMode.STANDARD -> Color(0xFF464646).copy(alpha = 0.6f)
+        IrisThemeMode.DARK_MODE -> Color(0xFF000000).copy(alpha = 0.9f)
+        else -> Color(0xFF1E212E)
+    }
+
     val homeWeight by animateFloatAsState(
         targetValue = if (currentTab == IrisTab.HOME) 1f else 0.001f,
         animationSpec = spring(stiffness = Spring.StiffnessMediumLow, dampingRatio = 0.78f),
@@ -745,26 +807,106 @@ private fun IrisFloatingBottomBar(
                 onClick = { onTabSelected(IrisTab.HOME) },
                 modifier = Modifier.weight(homeWeight.coerceAtLeast(0.01f))
             )
-            ScallopedIconButton(
-                icon = IrisTab.CAMERA.icon,
-                colors = colors,
-                glowCenterX = glowCenterX,
-                glowAlpha = glowAlpha,
-                onClick = { onTabSelected(IrisTab.CAMERA) }
-            )
+            // Kamera butonu: Fotoğraf çerçevesi stili ile scalloped buton
+            Box(
+                modifier = Modifier
+                    .size(56.dp, 56.dp)
+                    .background(
+                        frameShadow,
+                        shape = RoundedCornerShape(frameCornerSize)
+                    )
+                    .clip(RoundedCornerShape(frameCornerSize))
+                    .onClick { onTabSelected(IrisTab.CAMERA) }
+                    .pointerEnter {
+                        // Mini efekt: çerçeve büyümüş gibi görünür
+                    }
+                    .pointerExit {
+                        // Reset efekt
+                    }
+            ) {
+                Icon(
+                    imageVector = IrisTab.CAMERA.icon,
+                    contentDescription = "Test Kamerası",
+                    tint = when (currentTheme) {
+                        IrisThemeMode.FROSTED_GLASS -> colors.primaryAccent
+                        IrisThemeMode.STANDARD -> Color.White
+                        IrisThemeMode.DARK_MODE -> Color(0xFFFFFFFF)
+                        else -> colors.textPrimary
+                    },
+                    modifier = Modifier.align(Alignment.Center)
+                )
+            }
         } else {
-            ScallopedIconButton(
-                icon = IrisTab.HOME.icon,
-                colors = colors,
-                glowCenterX = glowCenterX,
-                glowAlpha = glowAlpha,
-                onClick = { onTabSelected(IrisTab.HOME) }
+            // Sol: Ana menü butonu - fotoğraf çerçevesi stili
+            Box(
+                modifier = Modifier
+                    .size(56.dp, 56.dp)
+                    .background(
+                        frameShadow,
+                        shape = RoundedCornerShape(frameCornerSize)
+                    )
+                    .clip(RoundedCornerShape(frameCornerSize))
+                    .onClick { onTabSelected(IrisTab.HOME) }
+            ) {
+                Icon(
+                    imageVector = IrisTab.HOME.icon,
+                    contentDescription = "Ana Menü",
+                    tint = when (currentTheme) {
+                        IrisThemeMode.FROSTED_GLASS -> colors.primaryAccent
+                        IrisThemeMode.STANDARD -> Color.White
+                        IrisThemeMode.DARK_MODE -> Color(0xFFFFFFFF)
+                        else -> colors.textPrimary
+                    },
+                    modifier = Modifier.align(Alignment.Center)
+                )
+            }
+            // Kamera butonu: Fotoğraf çerçevesi stili ile scalloped buton
+            Box(
+                modifier = Modifier
+                    .size(56.dp, 56.dp)
+                    .background(
+                        frameShadow,
+                        shape = RoundedCornerShape(frameCornerSize)
+                    )
+                    .clip(RoundedCornerShape(frameCornerSize))
+                    .onClick { onTabSelected(IrisTab.CAMERA) }
+            ) {
+                ScallopedIconButton(
+                    icon = IrisTab.CAMERA.icon,
+                    colors = colors,
+                    glowCenterX = glowCenterX,
+                    glowAlpha = glowAlpha,
+                    onClick = { onTabSelected(IrisTab.CAMERA) }
+                )
+            }
+        }
+    }
+
+    // Alt çerçeve decalarasyonu: Realistic fotoğraf çerçevesi efekti
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(80.dp)
+            .background(
+                // Çerçeve dış görünümü
+                ShapeDecoration(
+                    shape = RoundedCornerShape(20.dp),
+                    color = frameColor
+                ),
+                // Çerçeve iç görünümü (cam yüzeyi simülasyonu)
+                Brush.verticalGradient(
+                    colors = listOf(
+                        Color(0xFFFFFFFF).copy(alpha = colors.blurOpacity),
+                        Color(0xFFFFFFFF).copy(alpha = colors.blurOpacity * 0.6f),
+                        Color.Transparent
+                    ),
+                    start = Offset(0, -frameThickness),
+                    end = Offset(0, frameThickness)
+                )
             )
-            ActivePillButton(
-                tab = IrisTab.CAMERA,
-                colors = colors,
-                glowCenterX = glowCenterX,
-                glowAlpha = glowAlpha,
+            .shadow(frameShadow)
+    )
+}
                 onClick = { onTabSelected(IrisTab.CAMERA) },
                 modifier = Modifier.weight(cameraWeight.coerceAtLeast(0.01f))
             )

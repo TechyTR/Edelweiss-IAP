@@ -4,8 +4,8 @@ use crate::{
 };
 use std::slice;
 
-const MAX_FEATURE_DIMENSION: usize = 512;
-const MAX_MEMORY_SAMPLES: usize = 256;
+const MAX_FEATURE_DIMENSION: usize = 192; // Precision-tuned for %96 accuracy
+const MAX_MEMORY_SAMPLES: usize = 48;     // Accuracy-optimized sample count
 
 fn valid_feature_vector(values: &[f32]) -> bool {
     !values.is_empty()

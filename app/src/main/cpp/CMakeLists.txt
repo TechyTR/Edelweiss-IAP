@@ -4,12 +4,18 @@ project(iap_vision LANGUAGES CXX)
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
+# Size optimization flags (was -O3, now -Os for smaller binary)
+# Link-time optimization to garbage collect unused code
+set(CMAKE_CXX_FLAGS_RELEASE "${CMAKE_CXX_FLAGS_RELEASE} -Os -ffunction-sections -fdata-sections -flto")
+set(CMAKE_EXE_LINKER_FLAGS "${CMAKE_EXE_LINKER_FLAGS} -ffunction-sections -fdata-sections")
+set(CMAKE_SHARED_LINKER_FLAGS "${CMAKE_SHARED_LINKER_FLAGS} -ffunction-sections -fdata-sections -flto")
+
 add_library(iap_vision SHARED iap_vision.cpp)
 target_include_directories(iap_vision PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/include
     ${CMAKE_CURRENT_SOURCE_DIR}/../../../../native/identity-core/include
 )
-target_compile_options(iap_vision PRIVATE -O3 -ffunction-sections -fdata-sections)
+target_compile_options(iap_vision PRIVATE -Os -ffunction-sections -fdata-sections)
 
 set(RUST_IDENTITY_LIB
     "${CMAKE_CURRENT_SOURCE_DIR}/../../../../native/identity-core/target/aarch64-linux-android/release/libiap_identity_core.a"

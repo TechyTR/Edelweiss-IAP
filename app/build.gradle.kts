@@ -11,18 +11,23 @@ android {
         applicationId = "com.nevruz.edelweiss.iap"
         minSdk = 29
         targetSdk = 35
-        versionCode = 2
-        versionName = "0.3.0"
-        // This prototype currently targets the user's arm64 Android device.
-        // Avoid packaging unused x86/32-bit native libraries in every APK.
+        versionCode = 3
+        versionName = "0.3.1"
+        // Native libs: only arm64-v8a to reduce APK size
         ndk { abiFilters += listOf("arm64-v8a") }
-        externalNativeBuild { cmake { cppFlags += listOf("-std=c++20", "-O3") } }
     }
     buildTypes {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
-            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro"
+            )
+        }
+        debug {
+            isMinifyEnabled = false
+            isShrinkResources = true
         }
     }
     compileOptions {
@@ -31,39 +36,6 @@ android {
     }
     kotlinOptions { jvmTarget = "17" }
     buildFeatures { compose = true }
-    externalNativeBuild {
-        cmake { path = file("src/main/cpp/CMakeLists.txt"); version = "3.22.1" }
-    }
-}
-
-// Android resource names cannot contain hyphens. Normalize the supplied font
-// filenames before AGP merges resources so CI and local Android Studio builds
-// resolve the existing R.font.plusjakartasans_* references.
-val normalizeFontResourceNames = tasks.register("normalizeFontResourceNames") {
-    doLast {
-        val fontDir = file("src/main/res/font")
-        val renames = mapOf(
-            "plusjakartasans-regular.ttf" to "plusjakartasans_regular.ttf",
-            "plusjakartasans-medium.ttf" to "plusjakartasans_medium.ttf",
-            "plusjakartasans-bold.ttf" to "plusjakartasans_bold.ttf",
-            "plusjakartasans-bolditalic.ttf" to "plusjakartasans_bolditalic.ttf"
-        )
-        renames.forEach { (oldName, newName) ->
-            val oldFile = fontDir.resolve(oldName)
-            val newFile = fontDir.resolve(newName)
-            if (oldFile.exists() && !newFile.exists()) {
-                check(oldFile.renameTo(newFile)) {
-                    "Could not rename font resource $oldName to $newName"
-                }
-            }
-        }
-    }
-}
-
-tasks.configureEach {
-    if (name.startsWith("merge") && name.endsWith("Resources")) {
-        dependsOn(normalizeFontResourceNames)
-    }
 }
 
 dependencies {
@@ -76,11 +48,5 @@ dependencies {
     implementation("androidx.compose.ui:ui-tooling-preview")
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.material:material-icons-extended")
-    debugImplementation("androidx.compose.ui:ui-tooling")
-
-    implementation("androidx.camera:camera-core:1.4.2")
-    implementation("androidx.camera:camera-camera2:1.4.2")
-    implementation("androidx.camera:camera-lifecycle:1.4.2")
-    implementation("androidx.camera:camera-view:1.4.2")
-    implementation("com.google.mediapipe:tasks-vision:0.10.21")
+    debugImplementation("androidx.compose.ui:ui-tooling-preview")
 }
