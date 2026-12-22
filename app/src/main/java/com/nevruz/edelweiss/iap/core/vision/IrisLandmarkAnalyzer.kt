@@ -106,7 +106,7 @@ class IrisLandmarkAnalyzer(
         val options = FaceLandmarker.FaceLandmarkerOptions.builder()
             .setBaseOptions(BaseOptions.builder().setModelAssetPath("face_landmarker.task").build())
             .setRunningMode(RunningMode.VIDEO)
-            .setNumFaces(1)
+            .setNumFaces(3)
             .setMinFaceDetectionConfidence(0.55f)
             .setMinFacePresenceConfidence(0.55f)
             .setMinTrackingConfidence(0.55f)
