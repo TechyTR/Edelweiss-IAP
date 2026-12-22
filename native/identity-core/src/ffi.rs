@@ -4,8 +4,8 @@ use crate::{
 };
 use std::slice;
 
-const MAX_FEATURE_DIMENSION: usize = 192; // Precision-tuned for %96 accuracy
-const MAX_MEMORY_SAMPLES: usize = 48;     // Accuracy-optimized sample count
+const MAX_FEATURE_DIMENSION: usize = 512;
+const MAX_MEMORY_SAMPLES: usize = 256;
 
 fn valid_feature_vector(values: &[f32]) -> bool {
     !values.is_empty()
@@ -36,14 +36,6 @@ fn valid_observation(
         && similarity.map(|value| value.is_finite() && (-1.0..=1.0).contains(&value)).unwrap_or(true)
 }
 
-// NEW: Parse gaze angle from observation for FFI
-fn gaze_from_observation(obs: &EyeObservation) -> f32 {
-    // Return horizontal gaze direction [-1, 1] where:
-    // -1 = looking far left, 0 = center, 1 = far right
-    let norm_x = obs.x * 2.0 - 1.0;
-    norm_x.clamp(-1.0, 1.0)
-}
-
 #[repr(C)]
 #[derive(Debug, Clone, Copy)]
 pub struct CPrototypeOutput {
@@ -57,8 +49,6 @@ pub struct CPrototypeOutput {
     pub deep_analysis_enabled: u8,
     pub memory_samples: u32,
     pub next_poll_interval_ms: u64,
-    pub gaze_direction: f32,   // NEW: horizontal gaze direction
-    pub gaze_confidence: f32,  // NEW: confidence in gaze estimate
 }
 
 fn map_state(s: PowerState) -> u32 {
@@ -211,8 +201,6 @@ pub unsafe extern "C" fn iap_proto_step(
             deep_analysis_enabled: 0,
             memory_samples: 0,
             next_poll_interval_ms: 300,
-            gaze_direction: 0.0,
-            gaze_confidence: 0.0,
         };
     }
 
@@ -269,9 +257,6 @@ pub unsafe extern "C" fn iap_proto_step(
         deep_analysis_enabled: if out.deep_analysis_enabled { 1 } else { 0 },
         memory_samples: out.memory_samples as u32,
         next_poll_interval_ms: out.next_poll_interval_ms,
-        // NEW: Export gaze direction and confidence
-        gaze_direction: out.gaze_direction,
-        gaze_confidence: out.gaze_confidence,
     }
 }
 
@@ -386,27 +371,6 @@ mod tests {
         };
         assert_eq!(result, 0);
         assert_eq!(similarity, 7.0);
-        unsafe { iap_proto_engine_free(engine) };
-    }
-
-    #[test]
-    fn gaze_direction_exported_correctly() {
-        let engine = iap_proto_engine_new(8);
-        // Test with eye looking right (x=0.8)
-        let output = unsafe {
-            iap_proto_step(
-                engine, 100, 1, 0,
-                1, 0.8, 0.5, 0.1, 0.1, 0.9, 0.3, 1,
-                0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0,
-            )
-        };
-        // Gaze should be positive (rightward) when eye x > 0.5
-        // output.gaze_direction should be > 0
-        // output.gaze_confidence should be > 0
-        println!("Gaze test: dir={}, conf={}", output.gaze_direction, output.gaze_confidence);
-        // Basic sanity: direction should not be NaN
-        assert!(output.gaze_direction.is_finite());
-        assert!(output.gaze_confidence.is_finite());
         unsafe { iap_proto_engine_free(engine) };
     }
 
