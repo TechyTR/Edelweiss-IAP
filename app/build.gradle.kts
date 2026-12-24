@@ -6,7 +6,7 @@ plugins {
 
 android {
     namespace = "com.nevruz.edelweiss.iap"
-    compileSdk = 37
+    compileSdk = "android-37.0"
     defaultConfig {
         applicationId = "com.nevruz.edelweiss.iap"
         minSdk = 29
