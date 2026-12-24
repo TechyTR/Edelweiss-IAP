@@ -48,6 +48,7 @@ import kotlin.math.cos
 import kotlin.math.sin
 import com.nevruz.edelweiss.iap.ui.liquidglass.GlassBarItem
 import com.nevruz.edelweiss.iap.ui.liquidglass.GlassShell
+// Liquid Glass is enabled only on Android 16 (API 36) and newer.
 import com.nevruz.edelweiss.iap.ui.liquidglass.isGlassBlurSupported
 
 // -----------------------------------------------------------------------------
