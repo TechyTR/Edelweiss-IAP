@@ -286,6 +286,7 @@ class MainActivity : ComponentActivity() {
                             else "Kapalı · kamera yine yalnızca Test ekranında başlatılır",
                             color = palette.muted
                         )
+                        }
                     }
                     IapPage.THEMES -> IapNavigationShell(
                         selectedIndex = selectedNavigationIndex,
