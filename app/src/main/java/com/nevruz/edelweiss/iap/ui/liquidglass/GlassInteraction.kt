@@ -6,7 +6,7 @@ package com.nevruz.edelweiss.iap.ui.liquidglass
 // 其交互设计源自 compose-miuix-ui（Miuix）官方示例 LiquidGlassNavigationBar
 // 与 Kyant0/AndroidLiquidGlass（二者均为 Apache-2.0）。
 // 因此本文件随本仓库一并按 GPL-3.0-or-later 分发，详见根目录 LICENSE 与 NOTICE.md。
-// 仅供 API 33+ 的液态玻璃底栏使用（RuntimeShader 依赖）。
+// 仅供 API 36+ 的液态玻璃底栏使用（RuntimeShader 依赖）。
 
 import android.annotation.SuppressLint
 import android.graphics.RuntimeShader
