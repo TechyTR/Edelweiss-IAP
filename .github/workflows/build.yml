@@ -45,7 +45,7 @@ jobs:
           packages: platform-tools
       - name: Install Android build components
         run: |
-          sdkmanager "platforms;android-37" "build-tools;35.0.0" "cmake;3.22.1" "ndk;27.2.12479018"
+          sdkmanager --channel=3 "platforms;android-37" "build-tools;35.0.0" "cmake;3.22.1" "ndk;27.2.12479018"
       - name: Set up Rust Android target
         uses: dtolnay/rust-toolchain@stable
         with:
