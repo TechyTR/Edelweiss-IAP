@@ -21,6 +21,7 @@ import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.PhotoCamera
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.runtime.*
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
@@ -844,7 +845,16 @@ private fun IapTestScreen(
                     .padding(horizontal = 16.dp, vertical = 10.dp),
                 verticalArrangement = Arrangement.Center
             ) {
-                Text("Durum raporu", color = palette.text, style = MaterialTheme.typography.titleMedium)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("Durum raporu", color = palette.text, style = MaterialTheme.typography.titleMedium)
+                    Spacer(Modifier.weight(1f))
+                    IconButton(onClick = onSettings) {
+                        Icon(Icons.Rounded.Settings, contentDescription = "Ayarlar", tint = palette.muted)
+                    }
+                }
                 Text(frameStatus, color = palette.muted, style = MaterialTheme.typography.bodySmall, maxLines = 5)
                 Text(
                     identityStatus,
