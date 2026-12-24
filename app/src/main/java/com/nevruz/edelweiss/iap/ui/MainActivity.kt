@@ -16,6 +16,11 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.PhotoCamera
+import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.material.icons.rounded.Info
 import androidx.compose.runtime.*
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
@@ -34,6 +39,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import com.nevruz.edelweiss.iap.core.camera.FrontCameraPreview
+import com.nevruz.edelweiss.iap.ui.liquidglass.GlassBarItem
+import com.nevruz.edelweiss.iap.ui.liquidglass.GlassShell
+import com.nevruz.edelweiss.iap.ui.liquidglass.isGlassBlurSupported
 import com.nevruz.edelweiss.iap.core.vision.IrisCaptureQuality
 import com.nevruz.edelweiss.iap.core.vision.IrisCaptureQualityEvaluator
 import com.nevruz.edelweiss.iap.core.vision.IrisFrameResult
@@ -47,7 +55,7 @@ import java.util.Locale
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 
-private enum class IapPage { HOME, TEST, IRIS_ID, PRIVACY, SETTINGS, THEMES, LOG }
+private enum class IapPage { HOME, TEST, IRIS_ID, ABOUT, PRIVACY, SETTINGS, THEMES, LOG }
 
 private data class IapPalette(
     val background: Color,
@@ -106,6 +114,7 @@ class MainActivity : ComponentActivity() {
             val decisionLog = remember { DecisionLogRepository(this@MainActivity) }
             var logRevision by remember { mutableIntStateOf(0) }
             var page by remember { mutableStateOf(IapPage.HOME) }
+            var selectedNavigationIndex by remember { mutableIntStateOf(0) }
             var enrolled by remember { mutableStateOf(identityEngine.isEnrolled) }
             var privacyEnabled by remember { mutableStateOf(true) }
             var visualTheme by remember {
@@ -239,6 +248,40 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+
+@Composable
+private fun IapNavigationShell(
+    selectedIndex: Int,
+    onNavigate: (Int) -> Unit,
+    content: @Composable () -> Unit
+) {
+    val items = listOf(
+        GlassBarItem(Icons.Rounded.Home, "Ana Menü"),
+        GlassBarItem(Icons.Rounded.PhotoCamera, "Test"),
+        GlassBarItem(Icons.Rounded.Visibility, "Iris ID"),
+        GlassBarItem(Icons.Rounded.Info, "Hakkında")
+    )
+    GlassShell(
+        glass = isGlassBlurSupported(),
+        darkTheme = true,
+        items = items,
+        selectedIndex = selectedIndex,
+        onSelect = onNavigate,
+        snackbarHost = {},
+        fallbackBar = {
+            NavigationBar {
+                items.forEachIndexed { index, item ->
+                    NavigationBarItem(
+                        selected = index == selectedIndex,
+                        onClick = { onNavigate(index) },
+                        icon = { Icon(item.icon, contentDescription = item.label) },
+                        label = { Text(item.label) }
+                    )
+                }
+            }
+        }
+    ) { content() }
+}
 
 @Composable
 private fun IapThemeScreen(
