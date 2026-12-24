@@ -111,9 +111,9 @@ import kotlin.math.sin
 //   4. 支持按住拖动切换 Tab（DampedDragAnimation）、越界橡皮筋、按压光斑
 //      （InteractiveHighlight）与随重力方向旋转的镜面高光。
 //
-// 该路径依赖 API 33 的 RuntimeShader，miuix-blur 因此声明 minSdk 33
+// 该路径依赖 API 36 的 RuntimeShader，miuix-blur 因此声明 minSdk 33
 // （已在本模块 AndroidManifest 用 tools:overrideLibrary 放行）。本文件所有 miuix-blur
-// API 仅在 API 33+ 才会被执行：调用方必须先经 isGlassBlurSupported() 判断，
+// API 仅在 API 36+ 才会被执行：调用方必须先经 isGlassBlurSupported() 判断，
 // 不可用时回退到自己的普通底栏（见 GlassShell 的 fallbackBar 参数），
 // 保证低版本设备不会加载该类库。
 //
@@ -157,16 +157,16 @@ private const val BLUR_RADIUS_DP = 4f
 val GlassBarSpace = 88.dp
 
 /**
- * 真实模糊依赖 API 33+ 的 RuntimeShader（AGSL），且设备需真的能编译着色器。
+ * 真实模糊依赖 API 36+ 的 RuntimeShader（AGSL），且设备需真的能编译着色器。
  * 任一条件不满足时回退到伪玻璃底栏（渐变 + 描边），避免出现"透明但无模糊"的半成品观感。
  */
 fun isGlassBlurSupported(): Boolean =
-    Build.VERSION.SDK_INT >= 33 && isRuntimeShaderSupported() && isAgsuUsable()
+    Build.VERSION.SDK_INT >= 36 && isRuntimeShaderSupported() && isAgsuUsable()
 
 /**
- * 探测 AGSL 是否可用：个别设备/驱动在 API 33+ 上仍会编译失败。
+ * 探测 AGSL 是否可用：个别设备/驱动在 API 36+ 上仍会编译失败。
  * 失败时 miuix 的模糊/折射/高光会全部静默失效，故这里提前判定并降级。
- * 只在 API 33+ 调用（由 isGlassBlurSupported 短路保证），因此抑制 NewApi 检查。
+ * 只在 API 36+ 调用（由 isGlassBlurSupported 短路保证），因此抑制 NewApi 检查。
  */
 @SuppressLint("NewApi")
 private fun probeAgsu(): Boolean = try {
@@ -752,7 +752,7 @@ private fun BackdropEffectScope.vibrancy() {
 
 /**
  * 边缘折射：把玻璃边缘附近的采样坐标向外偏移，形成「透镜」般的折射与厚度感。
- * 依赖 RuntimeShader（API 33+），由调用方保证执行路径。
+ * 依赖 RuntimeShader（API 36+），由调用方保证执行路径。
  */
 private fun BackdropEffectScope.lens(
     refractionHeight: Float,
