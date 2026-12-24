@@ -6,7 +6,7 @@ plugins {
 
 android {
     namespace = "com.nevruz.edelweiss.iap"
-    compileSdk = 37
+    compileSdk = 36
     defaultConfig {
         applicationId = "com.nevruz.edelweiss.iap"
         minSdk = 29
@@ -83,5 +83,5 @@ dependencies {
     implementation("androidx.camera:camera-lifecycle:1.4.2")
     implementation("androidx.camera:camera-view:1.4.2")
     implementation("com.google.mediapipe:tasks-vision:0.10.21")
-    implementation("top.yukonga.miuix.kmp:miuix-blur-android:0.9.3")
+    implementation("top.yukonga.miuix.kmp:miuix-blur-android:0.9.0")
 }
