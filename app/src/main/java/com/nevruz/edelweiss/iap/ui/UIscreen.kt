@@ -46,6 +46,9 @@ import androidx.compose.ui.unit.sp
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
+import com.nevruz.edelweiss.iap.ui.liquidglass.GlassBarItem
+import com.nevruz.edelweiss.iap.ui.liquidglass.GlassShell
+import com.nevruz.edelweiss.iap.ui.liquidglass.isGlassBlurSupported
 
 // -----------------------------------------------------------------------------
 // 1. TEMA VE DURUM MODELLERİ
@@ -218,112 +221,123 @@ fun IrisAppScreen(
     val animatedBgBottom by animateColorAsState(colors.backgroundBottom, tween(500), label = "bgBottom")
     val animatedGlowColor by animateColorAsState(colors.glowColor, tween(500), label = "glowColor")
 
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(
-                Brush.verticalGradient(
-                    colors = listOf(animatedBgTop, animatedBgBottom, animatedBgBottom)
-                )
+    GlassShell(
+        glass = isGlassBlurSupported(),
+        darkTheme = true,
+        items = listOf(
+            GlassBarItem(IrisTab.HOME.icon, IrisTab.HOME.label),
+            GlassBarItem(IrisTab.CAMERA.icon, IrisTab.CAMERA.label)
+        ),
+        selectedIndex = if (currentTab == IrisTab.HOME) 0 else 1,
+        onSelect = { index ->
+            if (index == 1) onOpenCamera() else currentTab = IrisTab.HOME
+        },
+        snackbarHost = {},
+        fallbackBar = {
+            IrisFloatingBottomBar(
+                currentTab = currentTab,
+                onTabSelected = { tab ->
+                    if (tab == IrisTab.CAMERA) onOpenCamera() else currentTab = IrisTab.HOME
+                },
+                colors = colors,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(horizontal = 24.dp, vertical = 12.dp)
             )
-            // Ekrana basılı tutup sürüklediğimizde ışığın parmağımızı takip etmesi
-            .pointerInput(Unit) {
-                detectTapGestures(
-                    onPress = { offset ->
-                        touchPosition = offset
-                        isTouching = true
-                        tryAwaitRelease()
-                        isTouching = false
-                    }
-                )
-            }
-            .pointerInput(Unit) {
-                detectDragGestures(
-                    onDragStart = { offset ->
-                        touchPosition = offset
-                        isTouching = true
-                    },
-                    onDragEnd = { isTouching = false },
-                    onDragCancel = { isTouching = false },
-                    onDrag = { change, _ ->
-                        change.consume()
-                        touchPosition = change.position
-                    }
-                )
-            }
-    ) {
-        // Dinamik Hareketli Parlama Efekti (Canvas)
-        if (currentTab == IrisTab.HOME) {
-            Canvas(modifier = Modifier.fillMaxSize()) {
-                val radius = size.minDimension * (if (isTouching) 0.95f else 0.8f)
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        colors = listOf(
-                            animatedGlowColor.copy(alpha = animatedGlowColor.alpha * glowAlpha),
-                            Color.Transparent
-                        ),
-                        center = Offset(smoothGlowX, smoothGlowY),
-                        radius = radius
-                    ),
-                    radius = radius,
-                    center = Offset(smoothGlowX, smoothGlowY)
-                )
-            }
         }
-
-        // Ana İçerik (Ana Menü <-> Test Kamerası)
-        AnimatedContent(
-            targetState = currentTab,
-            transitionSpec = {
-                fadeIn(tween(320)) togetherWith fadeOut(tween(240))
-            },
-            modifier = Modifier.fillMaxSize(),
-            label = "tabTransition"
-        ) { tab ->
-            when (tab) {
-                IrisTab.HOME -> IrisHomeContent(
-                    colors = colors,
-                    currentTheme = currentTheme,
-                    onThemeSelected = {
-                        currentTheme = it
-                        onThemeSelected(it)
-                    },
-                    irisTrackingEnabled = irisTrackingEnabled,
-                    onIrisTrackingChange = { irisTrackingEnabled = it },
-                    nightEyeComfortEnabled = nightEyeComfortEnabled,
-                    onNightEyeComfortChange = { nightEyeComfortEnabled = it },
-                    adaptiveSecurityEnabled = adaptiveSecurityEnabled,
-                    onAdaptiveSecurityChange = { adaptiveSecurityEnabled = it },
-                    hapticFeedbackEnabled = hapticFeedbackEnabled,
-                    onHapticFeedbackChange = { hapticFeedbackEnabled = it }
-                )
-                IrisTab.CAMERA -> IrisCameraContent(
-                    colors = colors,
-                    statusText = if (irisTrackingEnabled)
-                        "Durum Raporu: İris algılama aktif • Kalite: Yüksek"
-                    else
-                        "Durum Raporu: Beklemede (İris takibi kapalı)",
-                    cameraPreviewContent = cameraPreviewContent
-                )
-            }
-        }
-
-        // Alt Yüzen Navigasyon Çubuğu (Referans görsellerdeki kapsül + tırtıklı şekil)
-        IrisFloatingBottomBar(
-            currentTab = currentTab,
-            onTabSelected = {
-                if (it == IrisTab.CAMERA) {
-                    onOpenCamera()
-                } else {
-                    currentTab = IrisTab.HOME
-                }
-            },
-            colors = colors,
+    ) { _ ->
+        Box(
             modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .navigationBarsPadding()
-                .padding(horizontal = 24.dp, vertical = 20.dp)
-        )
+                .fillMaxSize()
+                .background(
+                    Brush.verticalGradient(
+                        colors = listOf(animatedBgTop, animatedBgBottom, animatedBgBottom)
+                    )
+                )
+                // Ekrana basılı tutup sürüklediğimizde ışığın parmağımızı takip etmesi
+                .pointerInput(Unit) {
+                    detectTapGestures(
+                        onPress = { offset ->
+                            touchPosition = offset
+                            isTouching = true
+                            tryAwaitRelease()
+                            isTouching = false
+                        }
+                    )
+                }
+                .pointerInput(Unit) {
+                    detectDragGestures(
+                        onDragStart = { offset ->
+                            touchPosition = offset
+                            isTouching = true
+                        },
+                        onDragEnd = { isTouching = false },
+                        onDragCancel = { isTouching = false },
+                        onDrag = { change, _ ->
+                            change.consume()
+                            touchPosition = change.position
+                        }
+                    )
+                }
+        ) {
+            // Dinamik Hareketli Parlama Efekti (Canvas)
+            if (currentTab == IrisTab.HOME) {
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    val radius = size.minDimension * (if (isTouching) 0.95f else 0.8f)
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            colors = listOf(
+                                animatedGlowColor.copy(alpha = animatedGlowColor.alpha * glowAlpha),
+                                Color.Transparent
+                            ),
+                            center = Offset(smoothGlowX, smoothGlowY),
+                            radius = radius
+                        ),
+                        radius = radius,
+                        center = Offset(smoothGlowX, smoothGlowY)
+                    )
+                }
+            }
+    
+            // Ana İçerik (Ana Menü <-> Test Kamerası)
+            AnimatedContent(
+                targetState = currentTab,
+                transitionSpec = {
+                    fadeIn(tween(320)) togetherWith fadeOut(tween(240))
+                },
+                modifier = Modifier.fillMaxSize(),
+                label = "tabTransition"
+            ) { tab ->
+                when (tab) {
+                    IrisTab.HOME -> IrisHomeContent(
+                        colors = colors,
+                        currentTheme = currentTheme,
+                        onThemeSelected = {
+                            currentTheme = it
+                            onThemeSelected(it)
+                        },
+                        irisTrackingEnabled = irisTrackingEnabled,
+                        onIrisTrackingChange = { irisTrackingEnabled = it },
+                        nightEyeComfortEnabled = nightEyeComfortEnabled,
+                        onNightEyeComfortChange = { nightEyeComfortEnabled = it },
+                        adaptiveSecurityEnabled = adaptiveSecurityEnabled,
+                        onAdaptiveSecurityChange = { adaptiveSecurityEnabled = it },
+                        hapticFeedbackEnabled = hapticFeedbackEnabled,
+                        onHapticFeedbackChange = { hapticFeedbackEnabled = it }
+                    )
+                    IrisTab.CAMERA -> IrisCameraContent(
+                        colors = colors,
+                        statusText = if (irisTrackingEnabled)
+                            "Durum Raporu: İris algılama aktif • Kalite: Yüksek"
+                        else
+                            "Durum Raporu: Beklemede (İris takibi kapalı)",
+                        cameraPreviewContent = cameraPreviewContent
+                    )
+                }
+            }
+    
+        }
     }
 }
 
