@@ -159,16 +159,31 @@ class MainActivity : ComponentActivity() {
                             getSharedPreferences("iap_preferences", MODE_PRIVATE)
                                 .edit().putString("visual_theme", visualTheme.name).apply()
                         },
-                        onOpenCamera = { page = IapPage.TEST }
+                        onOpenCamera = { selectedNavigationIndex = 1; page = IapPage.TEST },
+                        onOpenIrisId = { selectedNavigationIndex = 2; page = IapPage.IRIS_ID },
+                        onOpenAbout = { selectedNavigationIndex = 3; page = IapPage.ABOUT }
                     )
-                    IapPage.TEST -> IapTestScreen(
-                        identityEngine = identityEngine,
-                        logRepository = decisionLog,
-                        onLogChanged = { logRevision++ },
-                        onBack = { page = IapPage.HOME },
-                        onSettings = { page = IapPage.SETTINGS },
-                        onEnrollmentChanged = { enrolled = it }
-                    )
+                    IapPage.TEST -> IapNavigationShell(
+                        selectedIndex = selectedNavigationIndex,
+                        onNavigate = { index ->
+                            selectedNavigationIndex = index
+                            page = when (index) {
+                                0 -> IapPage.HOME
+                                1 -> IapPage.TEST
+                                2 -> IapPage.IRIS_ID
+                                else -> IapPage.ABOUT
+                            }
+                        }
+                    ) {
+                        IapTestScreen(
+                            identityEngine = identityEngine,
+                            logRepository = decisionLog,
+                            onLogChanged = { logRevision++ },
+                            onBack = { selectedNavigationIndex = 0; page = IapPage.HOME },
+                            onSettings = { page = IapPage.SETTINGS },
+                            onEnrollmentChanged = { enrolled = it }
+                        )
+                    }
                     IapPage.LOG -> IapLearningLogScreen(
                         repository = decisionLog,
                         identityEngine = identityEngine,
