@@ -66,7 +66,9 @@ val normalizeFontResourceNames = tasks.register("normalizeFontResourceNames") {
 }
 
 tasks.configureEach {
-    if (name.startsWith("merge") && name.endsWith("Resources")) {
+    // Normalize font filenames before both resource merging and packaging.
+    if (name != "normalizeFontResourceNames" &&
+        ((name.startsWith("merge") || name.startsWith("package")) && name.endsWith("Resources"))) {
         dependsOn(normalizeFontResourceNames)
     }
 }
