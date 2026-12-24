@@ -802,7 +802,7 @@ private fun IapTestScreen(
     BoxWithConstraints(Modifier.fillMaxSize().background(palette.testBackground)) {
         val h = maxHeight
         Column(
-            Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 10.dp),
+            Modifier.fillMaxSize().padding(start = 12.dp, top = 10.dp, end = 12.dp, bottom = 96.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Column(
@@ -991,18 +991,6 @@ private fun IapTestScreen(
                 }
             }
 
-            Row(
-                Modifier.fillMaxWidth().height(h * 0.10f)
-                    .clip(RoundedCornerShape(28.dp))
-                    .background(palette.card)
-                    .padding(horizontal = 16.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                TextButton(onClick = onBack) { Text("⌂", color = palette.muted, fontSize = 26.sp) }
-                Text("Test Kamerası", color = palette.muted, fontSize = 20.sp)
-                TextButton(onClick = onSettings) { Text("⚙", color = palette.muted, fontSize = 24.sp) }
-            }
         }
         cameraError?.let {
             Text(
