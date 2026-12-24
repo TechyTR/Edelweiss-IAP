@@ -184,12 +184,20 @@ class MainActivity : ComponentActivity() {
                             onEnrollmentChanged = { enrolled = it }
                         )
                     }
-                    IapPage.LOG -> IapLearningLogScreen(
-                        repository = decisionLog,
-                        identityEngine = identityEngine,
-                        refreshVersion = logRevision,
-                        onBack = { page = IapPage.HOME }
-                    )
+                    IapPage.LOG -> IapNavigationShell(
+                        selectedIndex = selectedNavigationIndex,
+                        onNavigate = { index ->
+                            selectedNavigationIndex = index
+                            page = listOf(IapPage.HOME, IapPage.TEST, IapPage.IRIS_ID, IapPage.ABOUT)[index]
+                        }
+                    ) {
+                        IapLearningLogScreen(
+                            repository = decisionLog,
+                            identityEngine = identityEngine,
+                            refreshVersion = logRevision,
+                            onBack = { selectedNavigationIndex = 0; page = IapPage.HOME }
+                        )
+                    }
                     IapPage.IRIS_ID -> IapNavigationShell(
                         selectedIndex = selectedNavigationIndex,
                         onNavigate = { index ->
@@ -246,10 +254,17 @@ class MainActivity : ComponentActivity() {
                             )
                         }
                     }
-                    IapPage.PRIVACY -> IapInfoScreen(
-                        title = "Gizlilik Modu",
-                        onBack = { page = IapPage.HOME }
+                    IapPage.PRIVACY -> IapNavigationShell(
+                        selectedIndex = selectedNavigationIndex,
+                        onNavigate = { index ->
+                            selectedNavigationIndex = index
+                            page = listOf(IapPage.HOME, IapPage.TEST, IapPage.IRIS_ID, IapPage.ABOUT)[index]
+                        }
                     ) {
+                        IapInfoScreen(
+                            title = "Gizlilik Modu",
+                            onBack = { selectedNavigationIndex = 0; page = IapPage.HOME }
+                        ) {
                         Text(
                             "Kamera yalnızca Test ekranını açıp izin verdiğinde çalışır. " +
                                 "Bu prototip arka planda gizlice kamera kullanmaz.",
@@ -272,20 +287,35 @@ class MainActivity : ComponentActivity() {
                             color = palette.muted
                         )
                     }
-                    IapPage.THEMES -> IapThemeScreen(
-                        selectedTheme = visualTheme,
-                        onBack = { page = IapPage.HOME },
-                        onSelect = { selected ->
-                            visualTheme = selected
-                            getSharedPreferences("iap_preferences", MODE_PRIVATE)
-                                .edit().putString("visual_theme", selected.name).apply()
-                            page = IapPage.HOME
+                    IapPage.THEMES -> IapNavigationShell(
+                        selectedIndex = selectedNavigationIndex,
+                        onNavigate = { index ->
+                            selectedNavigationIndex = index
+                            page = listOf(IapPage.HOME, IapPage.TEST, IapPage.IRIS_ID, IapPage.ABOUT)[index]
                         }
-                    )
-                    IapPage.SETTINGS -> IapInfoScreen(
-                        title = "Ayarlar",
-                        onBack = { page = IapPage.HOME }
                     ) {
+                        IapThemeScreen(
+                            selectedTheme = visualTheme,
+                            onBack = { selectedNavigationIndex = 0; page = IapPage.HOME },
+                            onSelect = { selected ->
+                                visualTheme = selected
+                                getSharedPreferences("iap_preferences", MODE_PRIVATE)
+                                    .edit().putString("visual_theme", selected.name).apply()
+                                page = IapPage.HOME
+                            }
+                        )
+                    }
+                    IapPage.SETTINGS -> IapNavigationShell(
+                        selectedIndex = selectedNavigationIndex,
+                        onNavigate = { index ->
+                            selectedNavigationIndex = index
+                            page = listOf(IapPage.HOME, IapPage.TEST, IapPage.IRIS_ID, IapPage.ABOUT)[index]
+                        }
+                    ) {
+                        IapInfoScreen(
+                            title = "Ayarlar",
+                            onBack = { selectedNavigationIndex = 0; page = IapPage.HOME }
+                        ) {
                         Text("Iris Analyzer Privacy · 1.0", color = palette.text)
                         Text("Developed by Nevruz / Weiss2X", color = palette.secondary)
                         ActionButton("Temalar") { page = IapPage.THEMES }
@@ -294,6 +324,7 @@ class MainActivity : ComponentActivity() {
                             "Arayüz IAP UI tasarımına göre düzenlendi. Analiz özellikleri prototip aşamasındadır.",
                             color = palette.muted
                         )
+                        }
                     }
                 }
             }
