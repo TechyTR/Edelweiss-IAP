@@ -63,7 +63,9 @@ enum class IrisThemeMode(val title: String, val icon: ImageVector) {
 
 enum class IrisTab(val label: String, val icon: ImageVector) {
     HOME("Ana Menü", Icons.Rounded.Home),
-    CAMERA("Test Kamerası", Icons.Rounded.PhotoCamera)
+    CAMERA("Test", Icons.Rounded.PhotoCamera),
+    IRIS_ID("Iris ID", Icons.Rounded.Visibility),
+    ABOUT("Hakkında", Icons.Rounded.Info)
 }
 
 @Immutable
@@ -166,6 +168,8 @@ fun IrisAppScreen(
     initialTheme: IrisThemeMode = IrisThemeMode.FROSTED_GLASS,
     onThemeSelected: (IrisThemeMode) -> Unit = {},
     onOpenCamera: () -> Unit = {},
+    onOpenIrisId: () -> Unit = {},
+    onOpenAbout: () -> Unit = {},
     cameraPreviewContent: @Composable BoxScope.() -> Unit = {
         // Ön kamera bağlanana kadar gösterilecek bilgilendirici placeholder
         Box(
@@ -225,27 +229,35 @@ fun IrisAppScreen(
     GlassShell(
         glass = isGlassBlurSupported(),
         darkTheme = true,
-        items = listOf(
-            GlassBarItem(IrisTab.HOME.icon, IrisTab.HOME.label),
-            GlassBarItem(IrisTab.CAMERA.icon, IrisTab.CAMERA.label)
-        ),
-        selectedIndex = if (currentTab == IrisTab.HOME) 0 else 1,
+        items = IrisTab.entries.map { GlassBarItem(it.icon, it.label) },
+        selectedIndex = 0,
         onSelect = { index ->
-            if (index == 1) onOpenCamera() else currentTab = IrisTab.HOME
+            when (index) {
+                0 -> currentTab = IrisTab.HOME
+                1 -> onOpenCamera()
+                2 -> onOpenIrisId()
+                3 -> onOpenAbout()
+            }
         },
         snackbarHost = {},
         fallbackBar = {
-            IrisFloatingBottomBar(
-                currentTab = currentTab,
-                onTabSelected = { tab ->
-                    if (tab == IrisTab.CAMERA) onOpenCamera() else currentTab = IrisTab.HOME
-                },
-                colors = colors,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .navigationBarsPadding()
-                    .padding(horizontal = 24.dp, vertical = 12.dp)
-            )
+            NavigationBar(containerColor = colors.cardSurface.copy(alpha = 0.96f)) {
+                IrisTab.entries.forEachIndexed { index, tab ->
+                    NavigationBarItem(
+                        selected = false,
+                        onClick = {
+                            when (index) {
+                                0 -> currentTab = IrisTab.HOME
+                                1 -> onOpenCamera()
+                                2 -> onOpenIrisId()
+                                3 -> onOpenAbout()
+                            }
+                        },
+                        icon = { Icon(tab.icon, contentDescription = tab.label) },
+                        label = { Text(tab.label) }
+                    )
+                }
+            }
         }
     ) { _ ->
         Box(
