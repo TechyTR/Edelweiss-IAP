@@ -347,6 +347,7 @@ fun IrisAppScreen(
                             "Durum Raporu: Beklemede (İris takibi kapalı)",
                         cameraPreviewContent = cameraPreviewContent
                     )
+                    IrisTab.IRIS_ID, IrisTab.ABOUT -> Unit
                 }
             }
     
