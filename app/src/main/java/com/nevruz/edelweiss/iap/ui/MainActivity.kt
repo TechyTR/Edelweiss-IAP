@@ -190,10 +190,17 @@ class MainActivity : ComponentActivity() {
                         refreshVersion = logRevision,
                         onBack = { page = IapPage.HOME }
                     )
-                    IapPage.IRIS_ID -> IapInfoScreen(
-                        title = "Iris ID",
-                        onBack = { page = IapPage.HOME }
+                    IapPage.IRIS_ID -> IapNavigationShell(
+                        selectedIndex = selectedNavigationIndex,
+                        onNavigate = { index ->
+                            selectedNavigationIndex = index
+                            page = listOf(IapPage.HOME, IapPage.TEST, IapPage.IRIS_ID, IapPage.ABOUT)[index]
+                        }
                     ) {
+                        IapInfoScreen(
+                            title = "Iris ID",
+                            onBack = { selectedNavigationIndex = 0; page = IapPage.HOME }
+                        ) {
                         Text(
                             if (enrolled) "Bu oturumda iki göz için ayrı Iris ID profilleri kaydedildi."
                             else "Henüz Iris ID kaydı yok.",
@@ -206,6 +213,38 @@ class MainActivity : ComponentActivity() {
                             color = palette.muted
                         )
                         ActionButton("Test ekranında Iris ID kaydet") { page = IapPage.TEST }
+                        }
+                    }
+                    IapPage.ABOUT -> IapNavigationShell(
+                        selectedIndex = selectedNavigationIndex,
+                        onNavigate = { index ->
+                            selectedNavigationIndex = index
+                            page = listOf(IapPage.HOME, IapPage.TEST, IapPage.IRIS_ID, IapPage.ABOUT)[index]
+                        }
+                    ) {
+                        IapInfoScreen(
+                            title = "Hakkında",
+                            onBack = { selectedNavigationIndex = 0; page = IapPage.HOME }
+                        ) {
+                            Text("Iris Analyzer Privacy · 0.3.0", color = palette.text, style = MaterialTheme.typography.titleMedium)
+                            Text("Geliştirici: Nevruz / Weiss2X", color = palette.secondary)
+                            Text(
+                                "Iris, ön kamera görüntüsünden göz bölgelerini analiz etmeyi ve cihaz üzerinde deneysel bir Iris ID profili oluşturmayı amaçlayan bir gizlilik projesidir.",
+                                color = palette.muted
+                            )
+                            Text(
+                                "Kamera yalnızca Test ekranı açıkken ve kamera izni verildiğinde çalışır. Analiz ve öğrenme kayıtları cihazda tutulur.",
+                                color = palette.muted
+                            )
+                            Text(
+                                "Önemli: Mevcut RGB tabanlı tanımlayıcı doğrulanmış iris biyometrisi veya güvenlik doğrulaması değildir.",
+                                color = palette.muted
+                            )
+                            Text(
+                                "Açık kaynak bileşenler ve lisans bilgileri proje deposundaki THIRD_PARTY_NOTICES.md dosyasında listelenir.",
+                                color = palette.muted
+                            )
+                        }
                     }
                     IapPage.PRIVACY -> IapInfoScreen(
                         title = "Gizlilik Modu",
