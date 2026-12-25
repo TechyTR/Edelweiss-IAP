@@ -799,6 +799,14 @@ private fun DecisionLogCard(entry: DecisionLogEntry, onDelete: () -> Unit) {
     }
 }
 
+private data class EyeOverlayMarker(
+    val x: Float,
+    val y: Float,
+    val frameWidth: Int,
+    val frameHeight: Int,
+    val decision: Int
+)
+
 @Composable
 private fun IapTestScreen(
     identityEngine: NativeIdentityEngine,
@@ -822,6 +830,7 @@ private fun IapTestScreen(
     var isCollecting by remember { mutableStateOf(identityEngine.isCollectingEnrollment) }
     var enrollmentProgress by remember { mutableIntStateOf(identityEngine.enrollmentSampleCount) }
     var identityStatus by remember { mutableStateOf("UNKNOWN · Iris ID kaydı bekleniyor.") }
+    var eyeMarkers by remember { mutableStateOf(emptyList<EyeOverlayMarker>()) }
     var lastLoggedSignature by remember { mutableStateOf("") }
     var lastLoggedAt by remember { mutableLongStateOf(0L) }
     val activity = androidx.compose.ui.platform.LocalContext.current as ComponentActivity
@@ -833,213 +842,283 @@ private fun IapTestScreen(
     }
 
     BoxWithConstraints(Modifier.fillMaxSize().background(palette.testBackground)) {
-        val h = maxHeight
-        Column(
-            Modifier.fillMaxSize().padding(start = 12.dp, top = 10.dp, end = 12.dp, bottom = 96.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Column(
-                Modifier.fillMaxWidth().height(h * 0.145f)
-                    .clip(RoundedCornerShape(18.dp))
-                    .background(palette.card)
-                    .padding(horizontal = 16.dp, vertical = 10.dp),
-                verticalArrangement = Arrangement.Center
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text("Durum raporu", color = palette.text, style = MaterialTheme.typography.titleMedium)
-                    Spacer(Modifier.weight(1f))
-                    IconButton(onClick = onSettings) {
-                        Icon(Icons.Rounded.Settings, contentDescription = "Ayarlar", tint = palette.muted)
+        val viewportAspect = maxWidth.value / maxHeight.value.coerceAtLeast(1f)
+        if (cameraGranted) {
+            FrontCameraPreview(
+                modifier = Modifier.fillMaxSize(),
+                onIrisFrame = { frame: IrisFrameResult ->
+                    val quality = IrisCaptureQualityEvaluator.evaluate(frame)
+                    val left = frame.eyes.firstOrNull { it.side == 0 }
+                    val right = frame.eyes.firstOrNull { it.side == 1 }
+
+                    val count = if (identityEngine.isCollectingEnrollment) {
+                        identityEngine.collectEnrollmentFrame(frame)
+                    } else identityEngine.enrollmentSampleCount
+
+                    val evaluation = identityEngine.evaluate(frame)
+                    val label = when (evaluation.decision) {
+                        NativeIdentityEngine.DECISION_USER -> "USER · deneysel göz eşleşmesi"
+                        NativeIdentityEngine.DECISION_STRANGER -> "STRANGER · eşleşmeyen göz profili"
+                        else -> when {
+                            !identityEngine.isEnrolled -> "UNKNOWN · Iris ID kaydı bekleniyor"
+                            evaluation.faceContinuity -> "UNKNOWN · göz doğrulaması bekleniyor"
+                            evaluation.faceGeometryChanged -> "UNKNOWN · yüz konumu değişti"
+                            else -> "UNKNOWN · güvenilir karar yok"
+                        }
+                    }
+
+                    val now = System.currentTimeMillis()
+                    val signature = evaluation.decision.toString() + ":" +
+                        evaluation.leftDecision.toString() + ":" + evaluation.rightDecision.toString()
+                    val shouldLog = identityEngine.isEnrolled && (
+                        signature != lastLoggedSignature ||
+                            now - lastLoggedAt >= 5_000L ||
+                            evaluation.learned
+                    )
+                    if (shouldLog) {
+                        logRepository.add(
+                            DecisionLogEntry(
+                                id = "",
+                                timestampMs = now,
+                                decision = evaluation.decision,
+                                leftDecision = evaluation.leftDecision,
+                                rightDecision = evaluation.rightDecision,
+                                leftSimilarity = evaluation.leftSimilarity,
+                                rightSimilarity = evaluation.rightSimilarity,
+                                leftQuality = left?.qualityScore ?: 0f,
+                                rightQuality = right?.qualityScore ?: 0f,
+                                learned = evaluation.learned,
+                                reason = quality.messageTr,
+                                learningElapsedMs = evaluation.learningElapsedMs
+                            )
+                        )
+                        lastLoggedSignature = signature
+                        lastLoggedAt = now
+                    }
+
+                    val leftQuality = left?.let { String.format(Locale.US, "%.2f", it.qualityScore) } ?: "yok"
+                    val rightQuality = right?.let { String.format(Locale.US, "%.2f", it.qualityScore) } ?: "yok"
+                    val qualityLine = quality.messageTr +
+                        " · Yüz: " + frame.faceCount +
+                        " · Göz: " + frame.eyes.size +
+                        " · Sol kalite: " + leftQuality +
+                        " · Sağ kalite: " + rightQuality
+
+                    val markers = frame.eyes.map { eye ->
+                        EyeOverlayMarker(
+                            x = eye.x,
+                            y = eye.y,
+                            frameWidth = frame.frameWidth,
+                            frameHeight = frame.frameHeight,
+                            decision = if (eye.side == 0) evaluation.leftDecision else evaluation.rightDecision
+                        )
+                    }
+
+                    activity.runOnUiThread {
+                        enrollmentProgress = count
+                        isCollecting = identityEngine.isCollectingEnrollment
+                        frameStatus = qualityLine
+                        identityStatus = if (isCollecting) {
+                            if (count >= 10) {
+                                "KAYIT HAZIR · " + count + " örnek"
+                            } else {
+                                "KAYIT · " + count + "/10 kaliteli örnek"
+                            }
+                        } else label
+                        eyeMarkers = markers
+                        enrolled = identityEngine.isEnrolled
+                        onEnrollmentChanged(enrolled)
+                        if (shouldLog) onLogChanged()
+                        cameraError = null
+                    }
+                },
+                onCameraError = { error ->
+                    activity.runOnUiThread {
+                        cameraError = error.localizedMessage ?: "Kamera veya analiz başlatılamadı."
                     }
                 }
-                Text(frameStatus, color = palette.muted, style = MaterialTheme.typography.bodySmall, maxLines = 5)
+            )
+        } else {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(14.dp),
+                    modifier = Modifier.padding(28.dp)
+                ) {
+                    Text(
+                        "Göz analizi için ön kamera izni gerekiyor.",
+                        color = palette.text,
+                        style = MaterialTheme.typography.titleMedium
+                    )
+                    ActionButton("Kamerayı başlat") {
+                        permissionLauncher.launch(Manifest.permission.CAMERA)
+                    }
+                }
+            }
+        }
+
+        // Üst durum göstergesi: kamera görüntüsünü kapatmadan küçük bir HUD olarak kalır.
+        Row(
+            Modifier.align(Alignment.TopCenter).fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 12.dp)
+                .clip(RoundedCornerShape(18.dp))
+                .background(Color(0xCC111820))
+                .border(1.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(18.dp))
+                .padding(start = 14.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
-                    identityStatus,
+                    if (cameraGranted) "IRIS · CANLI ANALİZ" else "IRIS · KAMERA BEKLENİYOR",
+                    color = Color.White,
+                    style = MaterialTheme.typography.labelLarge
+                )
+                Text(
+                    if (cameraGranted) identityStatus else "UNKNOWN · kamera başlatılmadı",
                     color = when {
                         identityStatus.startsWith("USER") -> Color(0xFF8CE6A8)
                         identityStatus.startsWith("STRANGER") -> Color(0xFFFF9A90)
                         else -> Color(0xFFFFD58A)
                     },
-                    style = MaterialTheme.typography.labelLarge
+                    style = MaterialTheme.typography.labelSmall,
+                    maxLines = 1
                 )
             }
-
-            Box(
-                Modifier.fillMaxWidth().weight(1f)
-                    .clip(RoundedCornerShape(18.dp))
-                    .background(palette.testBackground),
-                contentAlignment = Alignment.Center
-            ) {
-                if (cameraGranted) {
-                    FrontCameraPreview(
-                        modifier = Modifier.fillMaxSize(),
-                        onIrisFrame = { frame: IrisFrameResult ->
-                            val quality = IrisCaptureQualityEvaluator.evaluate(frame)
-                            val left = frame.eyes.firstOrNull { it.side == 0 }
-                            val right = frame.eyes.firstOrNull { it.side == 1 }
-
-                            val count = if (identityEngine.isCollectingEnrollment) {
-                                identityEngine.collectEnrollmentFrame(frame)
-                            } else identityEngine.enrollmentSampleCount
-
-                            val evaluation = identityEngine.evaluate(frame)
-                            val label = when (evaluation.decision) {
-                                NativeIdentityEngine.DECISION_USER -> "USER · deneysel iki-göz eşleşmesi"
-                                NativeIdentityEngine.DECISION_STRANGER -> "STRANGER · deneysel iki-göz ayrımı"
-                                else -> when {
-                                    !identityEngine.isEnrolled -> "UNKNOWN · Iris ID kaydı bekleniyor"
-                                    evaluation.faceContinuity -> "UNKNOWN · yüz takibi eşleşiyor, göz doğrulaması bekleniyor"
-                                    evaluation.faceGeometryChanged -> "UNKNOWN · yüz hattı değişti, göz doğrulaması bekleniyor"
-                                    else -> "UNKNOWN · güvenilir karar yok"
-                                }
-                            }
-
-                            val now = System.currentTimeMillis()
-                            val signature = evaluation.decision.toString() + ":" +
-                                evaluation.leftDecision.toString() + ":" + evaluation.rightDecision.toString()
-                            val shouldLog = identityEngine.isEnrolled && (
-                                signature != lastLoggedSignature ||
-                                    now - lastLoggedAt >= 5_000L ||
-                                    evaluation.learned
-                                )
-                            if (shouldLog) {
-                                logRepository.add(
-                                    DecisionLogEntry(
-                                        id = "",
-                                        timestampMs = now,
-                                        decision = evaluation.decision,
-                                        leftDecision = evaluation.leftDecision,
-                                        rightDecision = evaluation.rightDecision,
-                                        leftSimilarity = evaluation.leftSimilarity,
-                                        rightSimilarity = evaluation.rightSimilarity,
-                                        leftQuality = left?.qualityScore ?: 0f,
-                                        rightQuality = right?.qualityScore ?: 0f,
-                                        learned = evaluation.learned,
-                                        reason = quality.messageTr,
-                                        learningElapsedMs = evaluation.learningElapsedMs
-                                    )
-                                )
-                                lastLoggedSignature = signature
-                                lastLoggedAt = now
-                            }
-
-                            val leftQuality = left?.let { String.format(Locale.US, "%.2f", it.qualityScore) } ?: "yok"
-                            val rightQuality = right?.let { String.format(Locale.US, "%.2f", it.qualityScore) } ?: "yok"
-                            val leftDiameter = left?.let { String.format(Locale.US, "%.1f", it.diameterPx) } ?: "—"
-                            val rightDiameter = right?.let { String.format(Locale.US, "%.1f", it.diameterPx) } ?: "—"
-                            val qualityLine = quality.messageTr +
-                                "\nYüz referansı: " + frame.faceCount + " · Göz ROI: " + frame.eyes.size +
-                                "\nSol göz kalite: " + leftQuality + " · Sağ göz kalite: " + rightQuality +
-                                "\nSol/sağ iris çapı: " + leftDiameter + " / " + rightDiameter + " px" +
-                                "\nKare: " + frame.frameWidth + "×" + frame.frameHeight +
-                                "\nYüz geometrisi: " + if (frame.faceSupport != null) "yardımcı takip" else "bulunamadı"
-
-                            activity.runOnUiThread {
-                                enrollmentProgress = count
-                                isCollecting = identityEngine.isCollectingEnrollment
-                                frameStatus = qualityLine
-                                identityStatus = if (isCollecting) {
-                                    if (count >= 10) {
-                                        "Iris ID için yeterli örnek var · " + count + " örnek; kaydı tamamlayabilirsin"
-                                    } else {
-                                        "Kaliteli göz örnekleri toplanıyor · " + count + "/10"
-                                    }
-                                } else label
-                                enrolled = identityEngine.isEnrolled
-                                onEnrollmentChanged(enrolled)
-                                if (shouldLog) onLogChanged()
-                                cameraError = null
-                            }
-                        },
-                        onCameraError = { error ->
-                            activity.runOnUiThread {
-                                cameraError = error.localizedMessage ?: "Kamera veya analiz başlatılamadı."
-                            }
-                        }
-                    )
-                } else {
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Text(
-                            "Kamera analizi yalnızca bu ekranda ve sen başlattığında çalışır.",
-                            color = palette.text,
-                            style = MaterialTheme.typography.bodyMedium
-                        )
-                        ActionButton("Kamerayı başlat") {
-                            permissionLauncher.launch(Manifest.permission.CAMERA)
-                        }
-                    }
-                }
-
-                Column(
-                    Modifier.align(Alignment.BottomCenter).fillMaxWidth()
-                        .background(palette.surface.copy(alpha = 0.94f))
-                        .padding(12.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    if (!enrolled) {
-                        ActionButton(
-                            if (!isCollecting) "Iris ID kaydını başlat"
-                            else if (enrollmentProgress >= 10) "Iris ID kaydını tamamla"
-                            else "Kaliteli örnekler bekleniyor · " + enrollmentProgress + "/10"
-                        ) {
-                            if (!isCollecting) {
-                                identityEngine.beginEnrollment()
-                                isCollecting = true
-                                enrollmentProgress = 0
-                                identityStatus = "Iris ID örnekleri toplanıyor · 0/10"
-                            } else if (identityEngine.finishEnrollment()) {
-                                enrolled = true
-                                isCollecting = false
-                                enrollmentProgress = 0
-                                onEnrollmentChanged(true)
-                                identityStatus = "USER · sol ve sağ göz profilleri kaydedildi"
-                            } else {
-                                identityStatus = "Kayıt tamamlanamadı · iki gözden 10 kaliteli örnek gerekli (" +
-                                    enrollmentProgress + "/10)"
-                            }
-                        }
-                        if (isCollecting) {
-                            TextButton(onClick = {
-                                identityEngine.cancelEnrollment()
-                                isCollecting = false
-                                enrollmentProgress = 0
-                                identityStatus = "UNKNOWN · Iris ID kaydı iptal edildi"
-                            }) { Text("Kaydı iptal et", color = palette.muted) }
-                        }
-                    } else {
-                        Text(
-                            "Iris ID: sol ve sağ göz için ayrı oturum profili etkin.",
-                            color = palette.text,
-                            style = MaterialTheme.typography.labelMedium
-                        )
-                    }
-                    Text(
-                        "RGB tanımlayıcı deneysel görsel profildir; doğrulanmış iris biyometrisi değildir.",
-                        color = palette.muted,
-                        style = MaterialTheme.typography.labelSmall
-                    )
-                    if (cameraGranted) {
-                        TextButton(onClick = { cameraGranted = false }) {
-                            Text("Kamerayı durdur", color = palette.text)
-                        }
-                    }
-                }
+            IconButton(onClick = onSettings) {
+                Icon(Icons.Rounded.Settings, contentDescription = "Ayarlar", tint = Color.White)
             }
-
         }
+
+        // Her iris noktasının hemen üzerinde kendi USER / STRANGER / UNKNOWN etiketi.
+        eyeMarkers.forEach { marker ->
+            val imageAspect = marker.frameWidth.toFloat() /
+                marker.frameHeight.coerceAtLeast(1).toFloat()
+            val visibleWidthFraction = (viewportAspect / imageAspect).coerceIn(0.01f, 1f)
+            val mirroredX = 1f - marker.x
+            val visibleX = (
+                (mirroredX - (1f - visibleWidthFraction) / 2f) / visibleWidthFraction
+            ).coerceIn(0.06f, 0.94f)
+            val visibleY = marker.y.coerceIn(0.08f, 0.92f)
+            val decisionText = when (marker.decision) {
+                NativeIdentityEngine.DECISION_USER -> "USER"
+                NativeIdentityEngine.DECISION_STRANGER -> "STRANGER"
+                else -> "UNKNOWN"
+            }
+            val markerColor = when (marker.decision) {
+                NativeIdentityEngine.DECISION_USER -> Color(0xFF65E69A)
+                NativeIdentityEngine.DECISION_STRANGER -> Color(0xFFFF6F75)
+                else -> Color(0xFFFFC96B)
+            }
+            Column(
+                modifier = Modifier.offset(
+                    x = (maxWidth * visibleX - 52.dp).coerceIn(0.dp, maxWidth - 104.dp),
+                    y = (maxHeight * visibleY - 46.dp).coerceIn(54.dp, maxHeight - 100.dp)
+                ),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(5.dp)
+            ) {
+                Text(
+                    decisionText,
+                    modifier = Modifier.clip(RoundedCornerShape(50))
+                        .background(Color(0xDD101820))
+                        .border(1.dp, markerColor.copy(alpha = 0.85f), RoundedCornerShape(50))
+                        .padding(horizontal = 12.dp, vertical = 5.dp),
+                    color = markerColor,
+                    style = MaterialTheme.typography.labelLarge
+                )
+                Box(
+                    Modifier.size(12.dp).border(2.dp, markerColor, CircleShape)
+                )
+            }
+        }
+
         cameraError?.let {
             Text(
                 it,
-                Modifier.align(Alignment.TopCenter).padding(top = h * 0.16f),
-                color = Color(0xFFFFB4AB)
+                Modifier.align(Alignment.TopCenter).padding(top = 92.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(Color(0xDD401C20))
+                    .padding(horizontal = 14.dp, vertical = 9.dp),
+                color = Color(0xFFFFC2BC)
             )
+        }
+
+        // Alt kontrol kartı kompakt tutulur; kamera arka planda tam ekran kalır.
+        Column(
+            Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                .padding(horizontal = 14.dp)
+                .padding(bottom = 100.dp)
+                .clip(RoundedCornerShape(22.dp))
+                .background(Color(0xDD111820))
+                .border(1.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(22.dp))
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            if (cameraGranted) {
+                if (!enrolled) {
+                    ActionButton(
+                        if (!isCollecting) "Iris ID kaydını başlat"
+                        else if (enrollmentProgress >= 10) "Kaydı tamamla · " + enrollmentProgress + "/10"
+                        else "Kaliteli örnek bekleniyor · " + enrollmentProgress + "/10"
+                    ) {
+                        if (!isCollecting) {
+                            identityEngine.beginEnrollment()
+                            isCollecting = true
+                            enrollmentProgress = 0
+                            identityStatus = "KAYIT · kaliteli göz örnekleri bekleniyor"
+                        } else if (identityEngine.finishEnrollment()) {
+                            enrolled = true
+                            isCollecting = false
+                            enrollmentProgress = 0
+                            onEnrollmentChanged(true)
+                            identityStatus = "USER · sol ve sağ göz profilleri kaydedildi"
+                        } else {
+                            identityStatus = "UNKNOWN · iki gözden 10 kaliteli örnek gerekli (" +
+                                enrollmentProgress + "/10)"
+                        }
+                    }
+                    if (isCollecting) {
+                        TextButton(onClick = {
+                            identityEngine.cancelEnrollment()
+                            isCollecting = false
+                            enrollmentProgress = 0
+                            identityStatus = "UNKNOWN · Iris ID kaydı iptal edildi"
+                        }) { Text("Kaydı iptal et", color = Color.White.copy(alpha = 0.8f)) }
+                    }
+                } else {
+                    Text(
+                        "Iris ID etkin · iki göz ayrı ayrı izleniyor",
+                        color = Color.White,
+                        style = MaterialTheme.typography.labelMedium
+                    )
+                }
+                Text(
+                    frameStatus,
+                    color = Color.White.copy(alpha = 0.68f),
+                    style = MaterialTheme.typography.labelSmall,
+                    maxLines = 2
+                )
+                Text(
+                    "Deneysel RGB profilidir; güvenlik amaçlı biyometrik doğrulama değildir.",
+                    color = Color.White.copy(alpha = 0.55f),
+                    style = MaterialTheme.typography.labelSmall,
+                    maxLines = 1
+                )
+                TextButton(onClick = {
+                    cameraGranted = false
+                    eyeMarkers = emptyList()
+                    frameStatus = "Kamera durduruldu."
+                    identityStatus = "UNKNOWN · kamera durduruldu"
+                }) {
+                    Text("Kamerayı durdur", color = Color.White)
+                }
+            } else {
+                Text("Kamera kapalı", color = Color.White)
+                ActionButton("Kamerayı başlat") {
+                    permissionLauncher.launch(Manifest.permission.CAMERA)
+                }
+            }
         }
     }
 }
