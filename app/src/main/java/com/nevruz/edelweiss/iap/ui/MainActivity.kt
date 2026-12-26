@@ -61,6 +61,7 @@ import com.nevruz.edelweiss.iap.core.vision.IdentityMemoryStore
 import com.nevruz.edelweiss.iap.core.sensor.SensorFusionController
 import com.nevruz.edelweiss.iap.core.vision.GazeCalibrationEngine
 import com.nevruz.edelweiss.iap.core.vision.GazeCalibrationSample
+import com.nevruz.edelweiss.iap.core.vision.FaceIdentityDecisionStabilizer
 import com.nevruz.edelweiss.iap.core.vision.FaceAttentionObservation
 import java.text.SimpleDateFormat
 import java.util.Date
