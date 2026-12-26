@@ -171,7 +171,6 @@ fun rememberIrisColors(theme: IrisThemeMode): IrisUiColors {
             glassDepth = 0.25f,
             navFrameDepth = 0.2f
         )
-        )
     }
 }
 
@@ -296,6 +295,8 @@ fun IrisAppScreen(
                         change.consume()
                         touchPosition = change.position
                     }
+                )
+            }
         // Dinamik Hareketli Parlama Efekti (Canvas - Ekran arka planı)
         if (currentTab == IrisTab.HOME) {
             Canvas(modifier = Modifier.fillMaxSize()) {
@@ -368,6 +369,28 @@ fun IrisAppScreen(
 // -----------------------------------------------------------------------------
 // 4. ANA MENÜ İÇERİĞİ (Referans 1.png)
 // -----------------------------------------------------------------------------
+@Composable
+private fun IrisHomeContent(
+    colors: IrisUiColors,
+    currentTheme: IrisThemeMode,
+    onThemeSelected: (IrisThemeMode) -> Unit,
+    irisTrackingEnabled: Boolean,
+    onIrisTrackingChange: (Boolean) -> Unit,
+    nightEyeComfortEnabled: Boolean,
+    onNightEyeComfortChange: (Boolean) -> Unit,
+    adaptiveSecurityEnabled: Boolean,
+    onAdaptiveSecurityChange: (Boolean) -> Unit,
+    hapticFeedbackEnabled: Boolean,
+    onHapticFeedbackChange: (Boolean) -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 20.dp, vertical = 24.dp)
+            .padding(bottom = 112.dp),
+        verticalArrangement = Arrangement.spacedBy(0.dp)
+    ) {
         // Başlık Alanı (Sabit ama temaya göre renk değiştiren arka plan)
         Box(
             modifier = Modifier
@@ -714,7 +737,6 @@ private fun IrisFloatingBottomBar(
     glowAlpha: Float,
     modifier: Modifier = Modifier
 ) {
-    // Material Design seçiliyse klasik M3 NavigationBar görünümü
     if (currentTheme == IrisThemeMode.MATERIAL) {
         NavigationBar(
             modifier = modifier.fillMaxWidth(),
@@ -727,10 +749,7 @@ private fun IrisFloatingBottomBar(
                     selected = selected,
                     onClick = { onTabSelected(tab) },
                     icon = {
-                        Icon(
-                            imageVector = tab.icon,
-                            contentDescription = tab.label
-                        )
+                        Icon(imageVector = tab.icon, contentDescription = tab.label)
                     },
                     label = {
                         Text(
@@ -752,47 +771,6 @@ private fun IrisFloatingBottomBar(
         return
     }
 
-    // Frosted Glass & Standard & Dark Mode için Fotoğraf Çubuğu Tasarımı
-    // Tüm temalar için tutarlı, fotoğraf çerçevesi stili
-    val frameCornerSize = 16.dp
-    val frameThickness = if (currentTheme == IrisThemeMode.FROSTED_GLASS) 2.dp else 
-                          if (currentTheme == IrisThemeMode.STANDARD) 3.dp else 1.dp
-
-    // Fotoğraf çerçevesi gölgesi efekti
-    val frameShadow = if (currentTheme == IrisThemeMode.FROSTED_GLASS) {
-        ElevationShader(
-            elevation = 4.dp,
-            ambientColor = Color(0x00000000),
-            directionalColor = Color(0x22000000)
-        )
-    } else {
-        Shadow(
-            shape = RoundedCornerShape(frameCornerSize),
-            color = Color(0x15000000),
-            offset = Offset(0, 2),
-            blur = 4.dp
-        )
-    }
-
-    // Çerçeve rengi: Tema rengine göre ayarlanmış metal/cam rengi
-    val frameColor = when (currentTheme) {
-        IrisThemeMode.FROSTED_GLASS -> Color(0xFFFFFFFF).copy(alpha = colors.navFrameDepth)
-        IrisThemeMode.STANDARD -> Color(0xFF464646).copy(alpha = 0.6f)
-        IrisThemeMode.DARK_MODE -> Color(0xFF000000).copy(alpha = 0.9f)
-        else -> Color(0xFF1E212E)
-    }
-
-    val homeWeight by animateFloatAsState(
-        targetValue = if (currentTab == IrisTab.HOME) 1f else 0.001f,
-        animationSpec = spring(stiffness = Spring.StiffnessMediumLow, dampingRatio = 0.78f),
-        label = "homeWeight"
-    )
-    val cameraWeight by animateFloatAsState(
-        targetValue = if (currentTab == IrisTab.CAMERA) 1f else 0.001f,
-        animationSpec = spring(stiffness = Spring.StiffnessMediumLow, dampingRatio = 0.78f),
-        label = "cameraWeight"
-    )
-
     Row(
         modifier = modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
@@ -805,110 +783,32 @@ private fun IrisFloatingBottomBar(
                 glowCenterX = glowCenterX,
                 glowAlpha = glowAlpha,
                 onClick = { onTabSelected(IrisTab.HOME) },
-                modifier = Modifier.weight(homeWeight.coerceAtLeast(0.01f))
+                modifier = Modifier.weight(1f)
             )
-            // Kamera butonu: Fotoğraf çerçevesi stili ile scalloped buton
-            Box(
-                modifier = Modifier
-                    .size(56.dp, 56.dp)
-                    .background(
-                        frameShadow,
-                        shape = RoundedCornerShape(frameCornerSize)
-                    )
-                    .clip(RoundedCornerShape(frameCornerSize))
-                    .onClick { onTabSelected(IrisTab.CAMERA) }
-                    .pointerEnter {
-                        // Mini efekt: çerçeve büyümüş gibi görünür
-                    }
-                    .pointerExit {
-                        // Reset efekt
-                    }
-            ) {
-                Icon(
-                    imageVector = IrisTab.CAMERA.icon,
-                    contentDescription = "Test Kamerası",
-                    tint = when (currentTheme) {
-                        IrisThemeMode.FROSTED_GLASS -> colors.primaryAccent
-                        IrisThemeMode.STANDARD -> Color.White
-                        IrisThemeMode.DARK_MODE -> Color(0xFFFFFFFF)
-                        else -> colors.textPrimary
-                    },
-                    modifier = Modifier.align(Alignment.Center)
-                )
-            }
-        } else {
-            // Sol: Ana menü butonu - fotoğraf çerçevesi stili
-            Box(
-                modifier = Modifier
-                    .size(56.dp, 56.dp)
-                    .background(
-                        frameShadow,
-                        shape = RoundedCornerShape(frameCornerSize)
-                    )
-                    .clip(RoundedCornerShape(frameCornerSize))
-                    .onClick { onTabSelected(IrisTab.HOME) }
-            ) {
-                Icon(
-                    imageVector = IrisTab.HOME.icon,
-                    contentDescription = "Ana Menü",
-                    tint = when (currentTheme) {
-                        IrisThemeMode.FROSTED_GLASS -> colors.primaryAccent
-                        IrisThemeMode.STANDARD -> Color.White
-                        IrisThemeMode.DARK_MODE -> Color(0xFFFFFFFF)
-                        else -> colors.textPrimary
-                    },
-                    modifier = Modifier.align(Alignment.Center)
-                )
-            }
-            // Kamera butonu: Fotoğraf çerçevesi stili ile scalloped buton
-            Box(
-                modifier = Modifier
-                    .size(56.dp, 56.dp)
-                    .background(
-                        frameShadow,
-                        shape = RoundedCornerShape(frameCornerSize)
-                    )
-                    .clip(RoundedCornerShape(frameCornerSize))
-                    .onClick { onTabSelected(IrisTab.CAMERA) }
-            ) {
-                ScallopedIconButton(
-                    icon = IrisTab.CAMERA.icon,
-                    colors = colors,
-                    glowCenterX = glowCenterX,
-                    glowAlpha = glowAlpha,
-                    onClick = { onTabSelected(IrisTab.CAMERA) }
-                )
-            }
-        }
-    }
-
-    // Alt çerçeve decalarasyonu: Realistic fotoğraf çerçevesi efekti
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(80.dp)
-            .background(
-                // Çerçeve dış görünümü
-                ShapeDecoration(
-                    shape = RoundedCornerShape(20.dp),
-                    color = frameColor
-                ),
-                // Çerçeve iç görünümü (cam yüzeyi simülasyonu)
-                Brush.verticalGradient(
-                    colors = listOf(
-                        Color(0xFFFFFFFF).copy(alpha = colors.blurOpacity),
-                        Color(0xFFFFFFFF).copy(alpha = colors.blurOpacity * 0.6f),
-                        Color.Transparent
-                    ),
-                    start = Offset(0, -frameThickness),
-                    end = Offset(0, frameThickness)
-                )
-            )
-            .shadow(frameShadow)
-    )
-}
+            ScallopedIconButton(
+                icon = IrisTab.CAMERA.icon,
+                colors = colors,
+                glowCenterX = glowCenterX,
+                glowAlpha = glowAlpha,
                 onClick = { onTabSelected(IrisTab.CAMERA) },
-                modifier = Modifier.weight(cameraWeight.coerceAtLeast(0.01f))
+                modifier = Modifier.size(58.dp)
+            )
+        } else {
+            ScallopedIconButton(
+                icon = IrisTab.HOME.icon,
+                colors = colors,
+                glowCenterX = glowCenterX,
+                glowAlpha = glowAlpha,
+                onClick = { onTabSelected(IrisTab.HOME) },
+                modifier = Modifier.size(58.dp)
+            )
+            ActivePillButton(
+                tab = IrisTab.CAMERA,
+                colors = colors,
+                glowCenterX = glowCenterX,
+                glowAlpha = glowAlpha,
+                onClick = { onTabSelected(IrisTab.CAMERA) },
+                modifier = Modifier.weight(1f)
             )
         }
     }
