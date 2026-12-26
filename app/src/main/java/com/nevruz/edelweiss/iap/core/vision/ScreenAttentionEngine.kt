@@ -63,6 +63,10 @@ class ScreenAttentionEngine {
         directlyVerifiedOwnerIndex: Int? = null
     ): ScreenAttentionSnapshot {
         tracks.removeAll { timestampMs - it.lastSeenMs > TRACK_TTL_MS }
+        // Do not retain an owner identity after its underlying track has expired.
+        if (ownerTrackId != null && tracks.none { it.id == ownerTrackId }) {
+            ownerTrackId = null
+        }
         val unmatched = tracks.toMutableSet()
         val assigned = mutableListOf<Pair<Int, Track>>()
 
@@ -187,9 +191,14 @@ class ScreenAttentionEngine {
             else -> 0.30f
         }
         val combined = if (eyeCount == 0) headScore * 0.72f else headScore * 0.55f + eyeScore * 0.45f
-        // Single-eye and head-only observations are intentionally insufficient
-        // to promote a new track into a positive screen-looking state.
-        val adjustedConfidence = confidence * (if (eyeCount == 2) 1f else 0.72f)
+        // A single visible eye is weaker evidence, but should remain usable when
+        // its landmark quality and temporal consistency are good. Head-only
+        // observations remain below the promotion threshold.
+        val adjustedConfidence = confidence * when (eyeCount) {
+            2 -> 1f
+            1 -> 0.90f
+            else -> 0.72f
+        }
         return combined.coerceIn(0f, 1f) to adjustedConfidence
     }
 
