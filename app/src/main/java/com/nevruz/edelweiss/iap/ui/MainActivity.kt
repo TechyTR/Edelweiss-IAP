@@ -831,6 +831,8 @@ private fun IapTestScreen(
     var enrollmentProgress by remember { mutableIntStateOf(identityEngine.enrollmentSampleCount) }
     var identityStatus by remember { mutableStateOf("UNKNOWN · Iris ID kaydı bekleniyor.") }
     var eyeMarkers by remember { mutableStateOf(emptyList<EyeOverlayMarker>()) }
+    var attentionStatus by remember { mutableStateOf("Dikkat analizi bekleniyor") }
+    val attentionEngine = remember { com.nevruz.edelweiss.iap.core.vision.ScreenAttentionEngine() }
     var lastLoggedSignature by remember { mutableStateOf("") }
     var lastLoggedAt by remember { mutableLongStateOf(0L) }
     val activity = androidx.compose.ui.platform.LocalContext.current as ComponentActivity
@@ -856,6 +858,24 @@ private fun IapTestScreen(
                     } else identityEngine.enrollmentSampleCount
 
                     val evaluation = identityEngine.evaluate(frame)
+                    val attention = attentionEngine.process(
+                        faces = frame.attentionFaces,
+                        timestampMs = android.os.SystemClock.elapsedRealtime(),
+                        directlyVerifiedOwnerIndex = if (
+                            frame.faceCount == 1 &&
+                            evaluation.decision == NativeIdentityEngine.DECISION_USER
+                        ) 0 else null
+                    )
+                    val attentionLine = when {
+                        attention.people.isEmpty() -> "Dikkat: yüz algılanmadı"
+                        attention.ownerTrackId == null && attention.unassignedLooking > 0 ->
+                            "Dikkat: ekrana yönelen kişi var · kullanıcı henüz doğrulanmadı"
+                        attention.otherPeopleLooking > 0 ->
+                            "Gizlilik: başka kişi ekrana yöneliyor"
+                        attention.ownerTrackId == null ->
+                            "Dikkat: kişi takibi · kullanıcı doğrulaması bekleniyor"
+                        else -> "Dikkat: " + attention.people.size + " kişi · diğer bakış: yok"
+                    }
                     val label = when (evaluation.decision) {
                         NativeIdentityEngine.DECISION_USER -> "USER · deneysel göz eşleşmesi"
                         NativeIdentityEngine.DECISION_STRANGER -> "STRANGER · eşleşmeyen göz profili"
@@ -917,7 +937,8 @@ private fun IapTestScreen(
                     activity.runOnUiThread {
                         enrollmentProgress = count
                         isCollecting = identityEngine.isCollectingEnrollment
-                        frameStatus = qualityLine
+                        frameStatus = qualityLine + " · " + attentionLine
+                        attentionStatus = attentionLine
                         identityStatus = if (isCollecting) {
                             if (count >= 10) {
                                 "KAYIT HAZIR · " + count + " örnek"
@@ -969,12 +990,12 @@ private fun IapTestScreen(
         ) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
-                    if (cameraGranted) "IRIS · CANLI ANALİZ" else "IRIS · KAMERA BEKLENİYOR",
+                    if (cameraGranted) "IAP · ÇOKLU KİŞİ ANALİZİ" else "IAP · KAMERA BEKLENİYOR",
                     color = Color.White,
                     style = MaterialTheme.typography.labelLarge
                 )
                 Text(
-                    if (cameraGranted) identityStatus else "UNKNOWN · kamera başlatılmadı",
+                    if (cameraGranted) attentionStatus else "UNKNOWN · kamera başlatılmadı",
                     color = when {
                         identityStatus.startsWith("USER") -> Color(0xFF8CE6A8)
                         identityStatus.startsWith("STRANGER") -> Color(0xFFFF9A90)

@@ -54,6 +54,20 @@ data class FaceSupportGeometry(
     }
 }
 
+data class FaceAttentionObservation(
+    val centerX: Float,
+    val centerY: Float,
+    val width: Float,
+    val height: Float,
+    // Geometric proxies, not calibrated gaze angles.
+    val headYawProxy: Float,
+    val headPitchProxy: Float,
+    val leftEyeHorizontalOffset: Float?,
+    val rightEyeHorizontalOffset: Float?,
+    val leftEyeVerticalOffset: Float?,
+    val rightEyeVerticalOffset: Float?
+)
+
 data class IrisFrameResult(
     // Sorted by image X coordinate: eyes[0] is image-left, eyes[1] image-right.
     // Each side keeps its own descriptor and image-quality measurements.
@@ -65,7 +79,8 @@ data class IrisFrameResult(
     val lumaQualityScore: Float,
     val singleEyeMode: Boolean = false,
     val lumaStdDev: Float = 0f,
-    val faceSupport: FaceSupportGeometry? = null
+    val faceSupport: FaceSupportGeometry? = null,
+    val attentionFaces: List<FaceAttentionObservation> = emptyList()
 )
 
 private data class LumaStats(val mean: Int, val standardDeviation: Float)
@@ -140,8 +155,11 @@ class IrisLandmarkAnalyzer(
             try {
                 val result = landmarker.detectForVideo(mpImage, timestamp)
                 val faces = result.faceLandmarks()
-                val face = faces.firstOrNull()
-                val eyes = if (faces.size == 1 && face != null && face.size >= 478) {
+                val face = faces.singleOrNull()
+                // Keep all detected faces for attention analysis. Identity enrollment
+                // remains single-person-only; multi-face frames never enter that path.
+                val attentionFaces = faces.mapNotNull { extractAttentionObservation(it) }
+                val eyes = if (face != null && face.size >= 478) {
                     listOfNotNull(
                         irisPoint(face, 468, 469, 471, bitmap),
                         irisPoint(face, 473, 474, 476, bitmap)
@@ -165,7 +183,8 @@ class IrisLandmarkAnalyzer(
                             lumaQualityScore = eyeQuality,
                             singleEyeMode = eyes.size == 1,
                             lumaStdDev = luma.standardDeviation,
-                            faceSupport = if (faces.size == 1) face?.let { extractFaceSupport(it) } else null
+                            faceSupport = face?.let { extractFaceSupport(it) },
+                            attentionFaces = attentionFaces
                         )
                     )
                 }
@@ -178,6 +197,74 @@ class IrisLandmarkAnalyzer(
             bitmap?.recycle()
             imageProxy.close()
         }
+    }
+
+    /**
+     * Extracts face/head and eye-direction cues for every detected face.
+     * These are camera-relative proxies, not screen-gaze decisions. Calibration
+     * and temporal tracking are applied by ScreenAttentionEngine.
+     */
+    private fun extractAttentionObservation(
+        landmarks: List<NormalizedLandmark>
+    ): FaceAttentionObservation? {
+        if (landmarks.size < 468) return null
+        fun point(index: Int): Pair<Float, Float>? {
+            val item = landmarks.getOrNull(index) ?: return null
+            val x = item.x()
+            val y = item.y()
+            return if (x.isFinite() && y.isFinite()) x to y else null
+        }
+        val points = landmarks.mapNotNull { item ->
+            val x = item.x()
+            val y = item.y()
+            if (x.isFinite() && y.isFinite()) x to y else null
+        }
+        if (points.size < 20) return null
+        val minX = points.minOf { it.first }
+        val maxX = points.maxOf { it.first }
+        val minY = points.minOf { it.second }
+        val maxY = points.maxOf { it.second }
+        val faceWidth = maxX - minX
+        val faceHeight = maxY - minY
+        if (faceWidth < 0.025f || faceHeight < 0.025f) return null
+
+        val nose = point(1) ?: return null
+        val eyeOuterA = point(33) ?: return null
+        val eyeOuterB = point(263) ?: return null
+        val eyeCenterX = (eyeOuterA.first + eyeOuterB.first) * 0.5f
+        val eyeCenterY = (eyeOuterA.second + eyeOuterB.second) * 0.5f
+
+        fun horizontalOffset(irisIndex: Int, cornerA: Int, cornerB: Int): Float? {
+            val iris = point(irisIndex) ?: return null
+            val a = point(cornerA) ?: return null
+            val b = point(cornerB) ?: return null
+            val width = kotlin.math.abs(b.first - a.first)
+            if (width < 0.008f) return null
+            return ((iris.first - (a.first + b.first) * 0.5f) / width)
+                .coerceIn(-0.75f, 0.75f)
+        }
+        fun verticalOffset(irisIndex: Int, upperIndex: Int, lowerIndex: Int): Float? {
+            val iris = point(irisIndex) ?: return null
+            val upper = point(upperIndex) ?: return null
+            val lower = point(lowerIndex) ?: return null
+            val height = kotlin.math.abs(lower.second - upper.second)
+            if (height < 0.004f) return null
+            return ((iris.second - minOf(upper.second, lower.second)) / height)
+                .coerceIn(-0.5f, 1.5f)
+        }
+
+        return FaceAttentionObservation(
+            centerX = (minX + maxX) * 0.5f,
+            centerY = (minY + maxY) * 0.5f,
+            width = faceWidth,
+            height = faceHeight,
+            headYawProxy = ((nose.first - eyeCenterX) / faceWidth).coerceIn(-0.5f, 0.5f),
+            headPitchProxy = ((nose.second - eyeCenterY) / faceHeight).coerceIn(-0.2f, 0.8f),
+            leftEyeHorizontalOffset = horizontalOffset(468, 33, 133),
+            rightEyeHorizontalOffset = horizontalOffset(473, 362, 263),
+            leftEyeVerticalOffset = verticalOffset(468, 159, 145),
+            rightEyeVerticalOffset = verticalOffset(473, 386, 374)
+        )
     }
 
     private fun extractFaceSupport(landmarks: List<NormalizedLandmark>): FaceSupportGeometry? {
