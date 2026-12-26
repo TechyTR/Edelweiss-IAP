@@ -276,19 +276,24 @@ class NativeIdentityEngine(
 
         val withinFaceWindow = nowForTracking - lastVerifiedFaceAtMs in 0L..FACE_CONTINUITY_WINDOW_MS
         val noPairedEyeVerification = left == null || right == null
-        val faceContinuity = frame.faceCount == 1 && !directlyVerifiedUser && noPairedEyeVerification &&
+        // Face geometry is diagnostic only: it is not a reliable identity signal.
+        // In particular, it must never override an eye-level STRANGER observation.
+        val noEyeLevelStrangerEvidence =
+            leftDecision != DECISION_STRANGER && rightDecision != DECISION_STRANGER
+        val faceContinuity = frame.faceCount == 1 && !directlyVerifiedUser &&
+            decision == DECISION_UNKNOWN && noPairedEyeVerification && noEyeLevelStrangerEvidence &&
             withinFaceWindow && frame.faceSupport != null &&
             lastVerifiedFaceGeometry?.resembles(frame.faceSupport) == true
         val faceGeometryChanged = frame.faceCount == 1 && !directlyVerifiedUser && noPairedEyeVerification &&
             withinFaceWindow && frame.faceSupport != null &&
             lastVerifiedFaceGeometry?.resembles(frame.faceSupport) == false
 
-        // Compare the current frame with the last directly verified USER frame.
-        // A single visible eye is enough for continuity, but requires a strong
-        // descriptor match and stable normalized position/size within a short window.
+        // Short-gap temporal continuity may help only when neither eye carries
+        // explicit STRANGER evidence. It is not a substitute for gaze estimation.
         val withinFrameWindow = lastVerifiedFrameAtMs != 0L &&
             nowForTracking - lastVerifiedFrameAtMs in 0L..FRAME_CONTINUITY_WINDOW_MS
-        val frameContinuity = frame.faceCount == 1 && !directlyVerifiedUser && decision == DECISION_UNKNOWN &&
+        val frameContinuity = frame.faceCount == 1 && !directlyVerifiedUser &&
+            decision == DECISION_UNKNOWN && noEyeLevelStrangerEvidence &&
             withinFrameWindow && frame.eyes.any { eye ->
                 val previous = lastVerifiedEyeFeatures[eye.side]
                 val previousPosition = lastVerifiedEyePositions[eye.side]
@@ -310,8 +315,10 @@ class NativeIdentityEngine(
                         kotlin.math.abs(diameter - previousDiameter) <= FRAME_CONTINUITY_MAX_DIAMETER_DELTA
                 }
             }
-        val continuityAssisted = frameContinuity || faceContinuity
-        val effectiveDecision = if (continuityAssisted) DECISION_USER else decision
+        // Never promote a frame to USER based on face-shape similarity alone.
+        // faceContinuity remains available as a diagnostic signal only.
+        val continuityAssisted = frameContinuity
+        val effectiveDecision = if (frameContinuity) DECISION_USER else decision
 
         return IdentityEvaluation(
             decision = effectiveDecision,
