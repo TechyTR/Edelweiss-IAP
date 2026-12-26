@@ -1390,6 +1390,27 @@ private fun IapTestScreen(
                 }
             }
                 if (!enrolled) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(Color(0x332FA8D8))
+                            .border(1.dp, Color(0x557CCFEA), RoundedCornerShape(14.dp))
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(9.dp),
+                        verticalAlignment = Alignment.Top
+                    ) {
+                        Icon(
+                            Icons.Rounded.Info,
+                            contentDescription = null,
+                            tint = Color(0xFF9EDFF5),
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Text(
+                            "Seçtiğiniz görseller yalnızca telefonunuzda analiz edilir. Gerekli göz verileri çıkarıldıktan sonra uygulamadaki geçici görüntü verileri bellekten serbest bırakılır. Fotoğraflar kopyalanmaz, uygulamada saklanmaz veya sunucuya gönderilmez; orijinal fotoğraflar galerinizde kalır.",
+                            color = Color.White.copy(alpha = 0.86f),
+                            style = MaterialTheme.typography.labelSmall
+                        )
+                    }
                     TextButton(
                         enabled = !isImportingImages,
                         onClick = {
