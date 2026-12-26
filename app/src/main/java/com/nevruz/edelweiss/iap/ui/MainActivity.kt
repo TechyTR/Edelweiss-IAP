@@ -50,6 +50,10 @@ import com.nevruz.edelweiss.iap.core.vision.NativeIdentityEngine
 import com.nevruz.edelweiss.iap.core.vision.DecisionLogEntry
 import com.nevruz.edelweiss.iap.core.vision.DecisionLogRepository
 import com.nevruz.edelweiss.iap.core.vision.IdentityMemoryStore
+import com.nevruz.edelweiss.iap.core.sensor.SensorFusionController
+import com.nevruz.edelweiss.iap.core.vision.GazeCalibrationEngine
+import com.nevruz.edelweiss.iap.core.vision.GazeCalibrationSample
+import com.nevruz.edelweiss.iap.core.vision.FaceAttentionObservation
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -833,6 +837,23 @@ private fun IapTestScreen(
     var eyeMarkers by remember { mutableStateOf(emptyList<EyeOverlayMarker>()) }
     var attentionStatus by remember { mutableStateOf("Dikkat analizi bekleniyor") }
     val attentionEngine = remember { com.nevruz.edelweiss.iap.core.vision.ScreenAttentionEngine() }
+    val sensorFusion = remember { SensorFusionController(context) }
+    val gazeCalibrationEngine = remember { GazeCalibrationEngine() }
+    var gazeCalibrationProfile by remember { mutableStateOf<GazeCalibrationEngine.Profile?>(null) }
+    var calibrationSamples by remember { mutableStateOf(emptyList<GazeCalibrationSample>()) }
+    var calibrationTargetIndex by remember { mutableIntStateOf(-1) }
+    var calibrationStatus by remember { mutableStateOf("Bakış kalibrasyonu yapılmadı") }
+    var latestCalibrationObservation by remember { mutableStateOf<FaceAttentionObservation?>(null) }
+    val calibrationTargets = remember {
+        listOf(
+            0.5f to 0.12f, 0.12f to 0.12f, 0.5f to 0.12f, 0.88f to 0.12f,
+            0.12f to 0.40f, 0.88f to 0.40f, 0.12f to 0.68f, 0.5f to 0.68f, 0.88f to 0.68f
+        )
+    }
+    DisposableEffect(sensorFusion, cameraGranted) {
+        if (cameraGranted) sensorFusion.start()
+        onDispose { sensorFusion.stop() }
+    }
     var lastLoggedSignature by remember { mutableStateOf("") }
     var lastLoggedAt by remember { mutableLongStateOf(0L) }
     val activity = androidx.compose.ui.platform.LocalContext.current as ComponentActivity
@@ -864,10 +885,24 @@ private fun IapTestScreen(
                         directlyVerifiedOwnerIndex = if (
                             frame.faceCount == 1 &&
                             evaluation.decision == NativeIdentityEngine.DECISION_USER
-                        ) 0 else null
+                        ) 0 else null,
+                        sensorSnapshot = sensorFusion.snapshot(),
+                        calibrationProfile = gazeCalibrationProfile
                     )
+                    val sideGazeCount = attention.people.count {
+                        it.state == com.nevruz.edelweiss.iap.core.vision.AttentionState.LOOKING &&
+                            it.gazeMode == com.nevruz.edelweiss.iap.core.vision.GazeMode.SIDE
+                    }
+                    val sensorState = sensorFusion.snapshot()
+                    val sensorLabel = when {
+                        sensorState.isMoving -> " · telefon hareketli"
+                        sensorState.lightSampleAgeMs <= 10_000L &&
+                            sensorState.ambientLux != null && sensorState.ambientLux < 8f -> " · düşük ortam ışığı"
+                        sensorState.isNearObject -> " · yakınlık uyarısı"
+                        else -> ""
+                    }
                     val attentionLine = when {
-                        attention.people.isEmpty() -> "Dikkat: yüz algılanmadı"
+                        attention.people.isEmpty() -> "Dikkat: yüz algılanmadı" 
                         attention.ownerTrackId == null && attention.unassignedLooking > 0 ->
                             "Dikkat: ekrana yönelen kişi var · kullanıcı henüz doğrulanmadı"
                         attention.otherPeopleLooking > 0 ->
@@ -875,7 +910,7 @@ private fun IapTestScreen(
                         attention.ownerTrackId == null ->
                             "Dikkat: kişi takibi · kullanıcı doğrulaması bekleniyor"
                         else -> "Dikkat: " + attention.people.size + " kişi · diğer bakış: yok"
-                    }
+                    } + (if (sideGazeCount > 0) " · yan bakış: " + sideGazeCount else "") + sensorLabel
                     val label = when (evaluation.decision) {
                         NativeIdentityEngine.DECISION_USER -> "USER · deneysel göz eşleşmesi"
                         NativeIdentityEngine.DECISION_STRANGER -> "STRANGER · eşleşmeyen göz profili"
@@ -938,6 +973,7 @@ private fun IapTestScreen(
                         enrollmentProgress = count
                         isCollecting = identityEngine.isCollectingEnrollment
                         frameStatus = qualityLine + " · " + attentionLine
+                        latestCalibrationObservation = frame.attentionFaces.singleOrNull()
                         attentionStatus = attentionLine
                         identityStatus = if (isCollecting) {
                             if (count >= 10) {
@@ -1010,6 +1046,17 @@ private fun IapTestScreen(
             }
         }
 
+        if (calibrationTargetIndex in calibrationTargets.indices) {
+            val target = calibrationTargets[calibrationTargetIndex]
+            Box(
+                Modifier.offset(
+                    x = (maxWidth * target.first - 14.dp).coerceIn(0.dp, maxWidth - 28.dp),
+                    y = (maxHeight * target.second - 14.dp).coerceIn(0.dp, maxHeight - 28.dp)
+                ).size(28.dp).border(3.dp, Color(0xFF7CE7FF), CircleShape)
+                    .background(Color(0x557CE7FF), CircleShape)
+            )
+        }
+
         // Her iris noktasının hemen üzerinde kendi USER / STRANGER / UNKNOWN etiketi.
         eyeMarkers.forEach { marker ->
             val imageAspect = marker.frameWidth.toFloat() /
@@ -1068,7 +1115,7 @@ private fun IapTestScreen(
         Column(
             Modifier.align(Alignment.BottomCenter).fillMaxWidth()
                 .padding(horizontal = 14.dp)
-                .padding(bottom = 100.dp)
+                .padding(bottom = if (calibrationTargetIndex in calibrationTargets.indices) 24.dp else 100.dp)
                 .clip(RoundedCornerShape(22.dp))
                 .background(Color(0xDD111820))
                 .border(1.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(22.dp))
@@ -1126,7 +1173,71 @@ private fun IapTestScreen(
                     style = MaterialTheme.typography.labelSmall,
                     maxLines = 1
                 )
+                Text(
+                    if (calibrationTargetIndex in calibrationTargets.indices) {
+                        "Kalibrasyon noktası " + (calibrationTargetIndex + 1) + "/9 · hedefe bakıp örnek kaydet"
+                    } else calibrationStatus,
+                    color = Color(0xFF9EDFF5),
+                    style = MaterialTheme.typography.labelSmall,
+                    maxLines = 2
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextButton(onClick = {
+                        calibrationSamples = emptyList()
+                        calibrationTargetIndex = 0
+                        gazeCalibrationProfile = null
+                        calibrationStatus = "Kalibrasyon başladı · 9 hedef"
+                    }) {
+                        Text("Bakış kalibrasyonu", color = Color(0xFF9EDFF5))
+                    }
+                    if (calibrationTargetIndex in calibrationTargets.indices) {
+                        TextButton(onClick = {
+                            val observation = latestCalibrationObservation
+                            val horizontal = listOfNotNull(
+                                observation?.leftEyeHorizontalOffset,
+                                observation?.rightEyeHorizontalOffset
+                            )
+                            val vertical = listOfNotNull(
+                                observation?.leftEyeVerticalOffset,
+                                observation?.rightEyeVerticalOffset
+                            )
+                            if (observation == null || horizontal.isEmpty() || vertical.isEmpty()) {
+                                calibrationStatus = "Göz verisi yetersiz · yüzü kameraya çevir"
+                            } else {
+                                val target = calibrationTargets[calibrationTargetIndex]
+                                val sample = GazeCalibrationSample(
+                                    headYawProxy = observation.headYawProxy.toDouble(),
+                                    headPitchProxy = observation.headPitchProxy.toDouble(),
+                                    eyeHorizontalOffset = horizontal.average().toDouble(),
+                                    eyeVerticalOffset = vertical.average().toDouble(),
+                                    targetX = target.first.toDouble(),
+                                    targetY = target.second.toDouble()
+                                )
+                                calibrationSamples = calibrationSamples + sample
+                                val next = calibrationTargetIndex + 1
+                                if (next >= calibrationTargets.size) {
+                                    val fitted = gazeCalibrationEngine.fit(calibrationSamples)
+                                    if (fitted != null) {
+                                        gazeCalibrationProfile = fitted
+                                        calibrationTargetIndex = -1
+                                        calibrationStatus = "Kalibrasyon tamamlandı · RMS " +
+                                            String.format(Locale.US, "%.3f", fitted.residualRms)
+                                    } else {
+                                        calibrationTargetIndex = -1
+                                        calibrationStatus = "Kalibrasyon başarısız · örnekleri yenileyip tekrar dene"
+                                    }
+                                } else {
+                                    calibrationTargetIndex = next
+                                    calibrationStatus = "Örnek kaydedildi · " + (next + 1) + "/9"
+                                }
+                            }
+                        }) {
+                            Text("Örnek kaydet", color = Color.White)
+                        }
+                    }
+                }
                 TextButton(onClick = {
+                    calibrationTargetIndex = -1
                     cameraGranted = false
                     eyeMarkers = emptyList()
                     frameStatus = "Kamera durduruldu."

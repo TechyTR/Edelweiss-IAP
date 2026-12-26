@@ -1,5 +1,6 @@
 package com.nevruz.edelweiss.iap.core.vision
 
+import com.nevruz.edelweiss.iap.core.sensor.SensorFusionSnapshot
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.sqrt
@@ -11,7 +12,8 @@ data class TrackedAttention(
     val state: AttentionState,
     val score: Float,
     val confidence: Float,
-    val isOwner: Boolean
+    val isOwner: Boolean,
+    val gazeMode: GazeMode = GazeMode.UNCERTAIN
 )
 
 data class ScreenAttentionSnapshot(
@@ -22,12 +24,9 @@ data class ScreenAttentionSnapshot(
 )
 
 /**
- * Camera-relative screen-attention estimator.
- *
- * It combines head orientation and both available eye-direction cues, tracks
- * faces across frames, and applies dwell/hysteresis. It deliberately does not
- * call a face "the owner" unless the existing identity engine directly verifies
- * that single face. The geometric cues are provisional until screen calibration.
+ * Tracks face attention and combines signed eye-in-head deviation with head
+ * direction. Sensor context only adjusts evidence quality and temporal
+ * stability; it never decides whether someone is looking at the display.
  */
 class ScreenAttentionEngine {
     private data class Track(
@@ -42,17 +41,22 @@ class ScreenAttentionEngine {
         var candidateFrames: Int = 0,
         var state: AttentionState = AttentionState.UNKNOWN,
         var score: Float = 0f,
-        var confidence: Float = 0f
+        var confidence: Float = 0f,
+        var gazeMode: GazeMode = GazeMode.UNCERTAIN
     )
 
     private val tracks = mutableListOf<Track>()
     private var nextId = 1L
     private var ownerTrackId: Long? = null
+    private var previousDeviceOrientation: FloatArray? = null
+    private var previousOrientationTimestampNanos: Long = 0L
 
     @Synchronized
     fun reset() {
         tracks.clear()
         ownerTrackId = null
+        previousDeviceOrientation = null
+        previousOrientationTimestampNanos = 0L
         nextId = 1L
     }
 
@@ -60,34 +64,31 @@ class ScreenAttentionEngine {
     fun process(
         faces: List<FaceAttentionObservation>,
         timestampMs: Long,
-        directlyVerifiedOwnerIndex: Int? = null
+        directlyVerifiedOwnerIndex: Int? = null,
+        sensorSnapshot: SensorFusionSnapshot? = null,
+        calibrationProfile: GazeCalibrationEngine.Profile? = null
     ): ScreenAttentionSnapshot {
         tracks.removeAll { timestampMs - it.lastSeenMs > TRACK_TTL_MS }
-        // Do not retain an owner identity after its underlying track has expired.
-        if (ownerTrackId != null && tracks.none { it.id == ownerTrackId }) {
-            ownerTrackId = null
-        }
+        if (ownerTrackId != null && tracks.none { it.id == ownerTrackId }) ownerTrackId = null
+
+        val sensorMoving = sensorSnapshot?.isMoving == true ||
+            (sensorSnapshot?.let(::hasSignificantDeviceRotation) == true)
+        val sensorQuality = sensorSnapshot?.qualityMultiplier() ?: 0.86f
         val unmatched = tracks.toMutableSet()
         val assigned = mutableListOf<Pair<Int, Track>>()
 
-        // Greedy nearest-center association with scale consistency. With the
-        // configured maximum of three faces this is cheap and deterministic.
-        faces.forEachIndexed { index, face ->
+        faces.take(MAX_TRACKED_FACES).forEachIndexed { index, face ->
             val match = unmatched
                 .map { track -> track to associationCost(track, face) }
                 .filter { it.second <= MAX_ASSOCIATION_COST }
                 .minByOrNull { it.second }
                 ?.first
             val track = match ?: Track(
-                id = nextId++,
-                x = face.centerX,
-                y = face.centerY,
-                width = face.width,
-                height = face.height,
-                lastSeenMs = timestampMs
+                id = nextId++, x = face.centerX, y = face.centerY,
+                width = face.width, height = face.height, lastSeenMs = timestampMs
             ).also { tracks += it }
             unmatched.remove(track)
-            updateTrack(track, face, timestampMs)
+            updateTrack(track, face, timestampMs, sensorQuality, sensorMoving, calibrationProfile)
             assigned += index to track
         }
 
@@ -97,22 +98,53 @@ class ScreenAttentionEngine {
 
         val people = assigned.map { (_, track) ->
             TrackedAttention(
-                trackId = track.id,
-                state = track.state,
-                score = track.score,
-                confidence = track.confidence,
-                isOwner = track.id == ownerTrackId
+                trackId = track.id, state = track.state, score = track.score,
+                confidence = track.confidence, isOwner = track.id == ownerTrackId,
+                gazeMode = track.gazeMode
             )
         }
         val otherLooking = people.count { !it.isOwner && it.state == AttentionState.LOOKING }
-        val unassigned = if (ownerTrackId == null) {
-            people.count { it.state == AttentionState.LOOKING }
-        } else 0
+        val unassigned = if (ownerTrackId == null) people.count { it.state == AttentionState.LOOKING } else 0
         return ScreenAttentionSnapshot(people, ownerTrackId, otherLooking, unassigned)
     }
 
-    private fun updateTrack(track: Track, face: FaceAttentionObservation, now: Long) {
-        val (score, confidence) = estimate(face)
+    private fun hasSignificantDeviceRotation(snapshot: SensorFusionSnapshot): Boolean {
+        val current = snapshot.orientationRadians
+        if (snapshot.rotationSampleAgeMs !in 0L..250L || current == null || current.size < 3) return false
+        val previous = previousDeviceOrientation
+        val timestamp = snapshot.rotationTimestampNanos
+        if (timestamp <= previousOrientationTimestampNanos) return false
+        previousDeviceOrientation = current.copyOf()
+        if (previous == null || previous.size < 3) {
+            previousOrientationTimestampNanos = timestamp
+            return false
+        }
+        previousOrientationTimestampNanos = timestamp
+        val changed = (0..2).any { index ->
+            val delta = current[index] - previous[index]
+            val wrapped = ((delta + Math.PI.toFloat()) % (2f * Math.PI.toFloat())) - Math.PI.toFloat()
+            abs(wrapped) >= DEVICE_ROTATION_DWELL_RESET_RAD
+        }
+        return changed
+    }
+
+    private fun updateTrack(
+        track: Track,
+        face: FaceAttentionObservation,
+        now: Long,
+        sensorQuality: Float,
+        sensorMoving: Boolean,
+        calibrationProfile: GazeCalibrationEngine.Profile?
+    ) {
+        val fused = HeadGazeFusionEngine.evaluate(face, calibrationProfile)
+        val pitchScore = if (face.headPitchProxy in MIN_HEAD_PITCH..MAX_HEAD_PITCH) 1f else 0.35f
+        val score = if (fused.mode == GazeMode.SIDE) {
+            (0.70f + (fused.screenAlignment - 0.56f) * 0.50f).coerceIn(0f, 1f)
+        } else {
+            (fused.screenAlignment * 0.88f + pitchScore * 0.12f).coerceIn(0f, 1f)
+        }
+        val confidence = (fused.confidence * sensorQuality).coerceIn(0f, 1f)
+
         track.x = face.centerX
         track.y = face.centerY
         track.width = face.width
@@ -120,16 +152,25 @@ class ScreenAttentionEngine {
         track.lastSeenMs = now
         track.score = score
         track.confidence = confidence
+        track.gazeMode = fused.mode
 
-        if (confidence < MIN_CONFIDENCE) {
+        // Strong phone motion invalidates an in-progress dwell window. It does
+        // not erase a confirmed state immediately; ordinary release hysteresis applies.
+        if (sensorMoving) {
             track.candidateFrames = 0
             track.candidateSinceMs = 0L
+            if (track.state != AttentionState.LOOKING) track.state = AttentionState.UNKNOWN
+            return
+        }
 
-            // Expire LOOKING when usable evidence disappears while the face remains tracked.
+        if (confidence < MIN_CONFIDENCE || fused.visibleEyeCount == 0 ||
+            fused.mode == GazeMode.AWAY || fused.mode == GazeMode.UNCERTAIN
+        ) {
+            track.candidateFrames = 0
+            track.candidateSinceMs = 0L
             if (track.state == AttentionState.LOOKING) {
-                if (track.belowThresholdSinceMs == 0L) {
-                    track.belowThresholdSinceMs = now
-                } else if (now - track.belowThresholdSinceMs >= LOW_CONFIDENCE_RELEASE_MS) {
+                if (track.belowThresholdSinceMs == 0L) track.belowThresholdSinceMs = now
+                else if (now - track.belowThresholdSinceMs >= LOW_CONFIDENCE_RELEASE_MS) {
                     track.state = AttentionState.UNKNOWN
                 }
             } else {
@@ -143,63 +184,21 @@ class ScreenAttentionEngine {
             if (track.candidateSinceMs == 0L) track.candidateSinceMs = now
             track.candidateFrames++
             track.belowThresholdSinceMs = 0L
-            if (track.candidateFrames >= REQUIRED_FRAMES &&
-                now - track.candidateSinceMs >= MIN_DWELL_MS
-            ) track.state = AttentionState.LOOKING
+            val requiredDwell = if (fused.mode == GazeMode.SIDE) SIDE_GAZE_DWELL_MS else DIRECT_GAZE_DWELL_MS
+            if (track.candidateFrames >= REQUIRED_FRAMES && now - track.candidateSinceMs >= requiredDwell) {
+                track.state = AttentionState.LOOKING
+            }
         } else {
             track.candidateFrames = 0
             track.candidateSinceMs = 0L
             if (score <= LOOKING_EXIT_SCORE) {
                 if (track.belowThresholdSinceMs == 0L) track.belowThresholdSinceMs = now
-                if (now - track.belowThresholdSinceMs >= RELEASE_DWELL_MS) {
-                    track.state = AttentionState.NOT_LOOKING
-                }
+                if (now - track.belowThresholdSinceMs >= RELEASE_DWELL_MS) track.state = AttentionState.NOT_LOOKING
             } else {
                 track.belowThresholdSinceMs = 0L
                 if (track.state != AttentionState.LOOKING) track.state = AttentionState.UNKNOWN
             }
         }
-    }
-
-    private fun estimate(face: FaceAttentionObservation): Pair<Float, Float> {
-        val yaw = (1f - abs(face.headYawProxy) / MAX_HEAD_YAW_PROXY).coerceIn(0f, 1f)
-        // A broad plausible range only rejects extreme landmark/pose failures.
-        val pitch = if (face.headPitchProxy in MIN_HEAD_PITCH..MAX_HEAD_PITCH) 1f else 0.35f
-        val headScore = yaw * 0.78f + pitch * 0.22f
-
-        val eyeOffsets = listOfNotNull(
-            face.leftEyeHorizontalOffset,
-            face.rightEyeHorizontalOffset
-        )
-        val verticalOffsets = listOfNotNull(
-            face.leftEyeVerticalOffset,
-            face.rightEyeVerticalOffset
-        )
-        val eyeScore = if (eyeOffsets.isEmpty()) {
-            0f
-        } else {
-            val horizontal = eyeOffsets.map { (1f - abs(it) / MAX_EYE_OFFSET).coerceIn(0f, 1f) }.average().toFloat()
-            val vertical = if (verticalOffsets.isEmpty()) 0.5f else
-                verticalOffsets.map { if (it in 0.05f..0.95f) 1f else 0.25f }.average().toFloat()
-            horizontal * 0.82f + vertical * 0.18f
-        }
-
-        val eyeCount = eyeOffsets.size
-        val confidence = when (eyeCount) {
-            2 -> 0.82f
-            1 -> 0.56f
-            else -> 0.30f
-        }
-        val combined = if (eyeCount == 0) headScore * 0.72f else headScore * 0.55f + eyeScore * 0.45f
-        // A single visible eye is weaker evidence, but should remain usable when
-        // its landmark quality and temporal consistency are good. Head-only
-        // observations remain below the promotion threshold.
-        val adjustedConfidence = confidence * when (eyeCount) {
-            2 -> 1f
-            1 -> 0.90f
-            else -> 0.72f
-        }
-        return combined.coerceIn(0f, 1f) to adjustedConfidence
     }
 
     private fun associationCost(track: Track, face: FaceAttentionObservation): Float {
@@ -213,17 +212,18 @@ class ScreenAttentionEngine {
 
     companion object {
         private const val TRACK_TTL_MS = 1_000L
+        private const val MAX_TRACKED_FACES = 3
         private const val MAX_ASSOCIATION_COST = 0.18f
-        private const val MAX_HEAD_YAW_PROXY = 0.20f
-        private const val MAX_EYE_OFFSET = 0.42f
         private const val MIN_HEAD_PITCH = 0.12f
         private const val MAX_HEAD_PITCH = 0.62f
-        private const val MIN_CONFIDENCE = 0.45f
+        private const val MIN_CONFIDENCE = 0.43f
         private const val LOOKING_ENTER_SCORE = 0.70f
         private const val LOOKING_EXIT_SCORE = 0.43f
         private const val REQUIRED_FRAMES = 3
-        private const val MIN_DWELL_MS = 350L
+        private const val DIRECT_GAZE_DWELL_MS = 500L
+        private const val SIDE_GAZE_DWELL_MS = 550L
         private const val RELEASE_DWELL_MS = 550L
         private const val LOW_CONFIDENCE_RELEASE_MS = 400L
+        private const val DEVICE_ROTATION_DWELL_RESET_RAD = 0.08f
     }
 }

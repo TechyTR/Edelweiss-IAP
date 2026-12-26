@@ -66,7 +66,11 @@ data class FaceAttentionObservation(
     val leftEyeHorizontalOffset: Float?,
     val rightEyeHorizontalOffset: Float?,
     val leftEyeVerticalOffset: Float?,
-    val rightEyeVerticalOffset: Float?
+    val rightEyeVerticalOffset: Float?,
+    val leftEyeVisibility: Float? = null,
+    val rightEyeVisibility: Float? = null,
+    val leftEyeChromaticConfidence: Float? = null,
+    val rightEyeChromaticConfidence: Float? = null
 )
 
 data class IrisFrameResult(
@@ -159,7 +163,7 @@ class IrisLandmarkAnalyzer(
                 val face = faces.singleOrNull()
                 // Keep all detected faces for attention analysis. Identity enrollment
                 // remains single-person-only; multi-face frames never enter that path.
-                val attentionFaces = faces.mapNotNull { extractAttentionObservation(it) }
+                val attentionFaces = faces.mapNotNull { extractAttentionObservation(it, bitmap) }
                 val eyes = if (face != null && face.size >= 478) {
                     listOfNotNull(
                         irisPoint(face, 468, 469, 471, bitmap, intArrayOf(33, 160, 158, 133, 153, 144)),
@@ -206,7 +210,8 @@ class IrisLandmarkAnalyzer(
      * and temporal tracking are applied by ScreenAttentionEngine.
      */
     private fun extractAttentionObservation(
-        landmarks: List<NormalizedLandmark>
+        landmarks: List<NormalizedLandmark>,
+        bitmap: Bitmap
     ): FaceAttentionObservation? {
         if (landmarks.size < 468) return null
         fun point(index: Int): Pair<Float, Float>? {
@@ -254,6 +259,32 @@ class IrisLandmarkAnalyzer(
                 .coerceIn(-0.5f, 1.5f)
         }
 
+        fun eyeVisibility(upper: Int, lower: Int, cornerA: Int, cornerB: Int): Float? {
+            val u = point(upper) ?: return null
+            val l = point(lower) ?: return null
+            val a = point(cornerA) ?: return null
+            val b = point(cornerB) ?: return null
+            val eyeWidth = hypot(b.first - a.first, b.second - a.second)
+            if (eyeWidth < 0.006f) return null
+            val aperture = hypot(l.first - u.first, l.second - u.second) / eyeWidth
+            // Visibility proxy only. It is not a blink or gaze classifier.
+            return ((aperture - 0.025f) / 0.22f).coerceIn(0f, 1f)
+        }
+        fun chromaticConfidence(centerIndex: Int, contour: IntArray): Float? {
+            if (landmarks.size < 478) return null
+            val a = landmarks.getOrNull(if (centerIndex == 468) 469 else 474) ?: return null
+            val b = landmarks.getOrNull(if (centerIndex == 468) 471 else 476) ?: return null
+            val diameter = hypot(
+                (a.x() - b.x()) * bitmap.width,
+                (a.y() - b.y()) * bitmap.height
+            )
+            return EyeChromaticAnalyzer.analyze(
+                bitmap, landmarks, contour, centerIndex, diameter
+            )?.confidence
+        }
+        val leftContour = intArrayOf(33, 160, 158, 133, 153, 144)
+        val rightContour = intArrayOf(362, 387, 385, 263, 373, 380)
+
         return FaceAttentionObservation(
             centerX = (minX + maxX) * 0.5f,
             centerY = (minY + maxY) * 0.5f,
@@ -264,7 +295,11 @@ class IrisLandmarkAnalyzer(
             leftEyeHorizontalOffset = horizontalOffset(468, 33, 133),
             rightEyeHorizontalOffset = horizontalOffset(473, 362, 263),
             leftEyeVerticalOffset = verticalOffset(468, 159, 145),
-            rightEyeVerticalOffset = verticalOffset(473, 386, 374)
+            rightEyeVerticalOffset = verticalOffset(473, 386, 374),
+            leftEyeVisibility = eyeVisibility(159, 145, 33, 133),
+            rightEyeVisibility = eyeVisibility(386, 374, 362, 263),
+            leftEyeChromaticConfidence = chromaticConfidence(468, leftContour),
+            rightEyeChromaticConfidence = chromaticConfidence(473, rightContour)
         )
     }
 
