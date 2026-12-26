@@ -120,7 +120,18 @@ class ScreenAttentionEngine {
         if (confidence < MIN_CONFIDENCE) {
             track.candidateFrames = 0
             track.candidateSinceMs = 0L
-            if (track.state != AttentionState.LOOKING) track.state = AttentionState.UNKNOWN
+
+            // Expire LOOKING when usable evidence disappears while the face remains tracked.
+            if (track.state == AttentionState.LOOKING) {
+                if (track.belowThresholdSinceMs == 0L) {
+                    track.belowThresholdSinceMs = now
+                } else if (now - track.belowThresholdSinceMs >= LOW_CONFIDENCE_RELEASE_MS) {
+                    track.state = AttentionState.UNKNOWN
+                }
+            } else {
+                track.state = AttentionState.UNKNOWN
+                track.belowThresholdSinceMs = 0L
+            }
             return
         }
 
@@ -204,5 +215,6 @@ class ScreenAttentionEngine {
         private const val REQUIRED_FRAMES = 3
         private const val MIN_DWELL_MS = 350L
         private const val RELEASE_DWELL_MS = 550L
+        private const val LOW_CONFIDENCE_RELEASE_MS = 400L
     }
 }
