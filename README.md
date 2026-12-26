@@ -1,7 +1,22 @@
-# Edelweiss IAP
+# Iris Privacy (Göz Algılayıcısı) — Android Privacy Research Prototype
 
-**IAP — Iris Privacy**  
-Android application ID: `com.nevruz.edelweiss.iap`
+**Iris Privacy**, also known as **Göz Algılayıcısı**, is an experimental open-source Android application that explores on-device camera-based screen-attention analysis and local eye-region visual matching. The project is developed by **TechyTR / Nevruz**.
+
+- **Repository:** https://github.com/TechyTR/Edelweiss-IAP
+- **Platform:** Android
+- **Application ID:** `com.nevruz.edelweiss.iap`
+- **Languages and tooling:** Kotlin, Rust and Python
+- **License:** GNU GPL-3.0-only
+
+**Research limitation:** This is not an infrared eye tracker, validated iris-recognition system, or secure biometric authenticator. RGB eye descriptors are experimental. Detection and identity decisions can be uncertain, especially with multiple people, so the application must not be used for access control or other safety-critical decisions.
+
+## Project overview
+
+Iris Privacy investigates whether a phone's front camera can help estimate when another visible person is directing attention toward the screen. It combines face/eye-region observations, temporal continuity, sensor context and conservative decision states (`USER`, `STRANGER`, `UNKNOWN`). A person merely appearing in the camera frame is not, by itself, treated as a privacy threat.
+
+## Search terms
+
+Iris Privacy, Göz Algılayıcısı, Android privacy app, Android camera privacy, screen attention detection, face and eye tracking research, on-device computer vision, MediaPipe Android, Kotlin Android, Rust computer vision, open-source Android privacy project.
 
 ## Platform support
 
