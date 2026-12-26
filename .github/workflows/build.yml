@@ -2,9 +2,9 @@ name: Android CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, integration/main-sync]
   pull_request:
-    branches: [main]
+    branches: [main, integration/main-sync]
   workflow_dispatch:
 
 permissions:
