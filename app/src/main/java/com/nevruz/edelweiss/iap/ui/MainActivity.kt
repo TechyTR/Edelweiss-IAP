@@ -240,7 +240,6 @@ class MainActivity : ComponentActivity() {
                             onBack = { selectedNavigationIndex = 0; page = IapPage.HOME }
                         ) {
                             Text("Iris Analyzer Privacy · 0.3.0", color = palette.text, style = MaterialTheme.typography.titleMedium)
-                            Text("Geliştirici: Nevruz / Weiss2X", color = palette.secondary)
                             Text(
                                 "Iris, ön kamera görüntüsünden göz bölgelerini analiz etmeyi ve cihaz üzerinde deneysel bir Iris ID profili oluşturmayı amaçlayan bir gizlilik projesidir.",
                                 color = palette.muted
@@ -254,8 +253,18 @@ class MainActivity : ComponentActivity() {
                                 color = palette.muted
                             )
                             Text(
-                                "Açık kaynak bileşenler ve lisans bilgileri proje deposundaki THIRD_PARTY_NOTICES.md dosyasında listelenir.",
+                                "Uygulama lisansı: GNU General Public License v3.0 (GPL-3.0).",
                                 color = palette.muted
+                            )
+                            Text(
+                                "Üçüncü taraf açık kaynak bileşenlerin lisansları THIRD_PARTY_NOTICES.md dosyasında listelenmiştir.",
+                                color = palette.muted
+                            )
+                            Spacer(Modifier.height(8.dp))
+                            Text(
+                                "Developed by Nevruz",
+                                color = palette.secondary,
+                                style = MaterialTheme.typography.titleSmall
                             )
                         }
                     }
@@ -959,14 +968,30 @@ private fun IapTestScreen(
                         " · Sol kalite: " + leftQuality +
                         " · Sağ kalite: " + rightQuality
 
-                    val markers = frame.eyes.map { eye ->
-                        EyeOverlayMarker(
-                            x = eye.x,
-                            y = eye.y,
-                            frameWidth = frame.frameWidth,
-                            frameHeight = frame.frameHeight,
-                            decision = if (eye.side == 0) evaluation.leftDecision else evaluation.rightDecision
-                        )
+                    // Multi-face frames intentionally do not reuse the first face's
+                    // eye descriptors for another person. Show an explicit UNKNOWN
+                    // marker for every detected face until face-specific identity
+                    // descriptors and tracking are available.
+                    val markers = if (frame.faceCount > 1) {
+                        frame.attentionFaces.map { face ->
+                            EyeOverlayMarker(
+                                x = face.centerX,
+                                y = face.centerY,
+                                frameWidth = frame.frameWidth,
+                                frameHeight = frame.frameHeight,
+                                decision = NativeIdentityEngine.DECISION_UNKNOWN
+                            )
+                        }
+                    } else {
+                        frame.eyes.map { eye ->
+                            EyeOverlayMarker(
+                                x = eye.x,
+                                y = eye.y,
+                                frameWidth = frame.frameWidth,
+                                frameHeight = frame.frameHeight,
+                                decision = if (eye.side == 0) evaluation.leftDecision else evaluation.rightDecision
+                            )
+                        }
                     }
 
                     activity.runOnUiThread {
