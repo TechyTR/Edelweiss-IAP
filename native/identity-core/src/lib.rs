@@ -136,12 +136,11 @@ fn evaluate_single_eye(obs: Option<EyeObservation>, pol: EnvironmentPolicy) -> O
             decision: MatchDecision::User,
             similarity: clamped,
         })
-    } else if clamped < pol.stranger_threshold {
-        Some(EyeEvaluation {
-            decision: MatchDecision::Stranger,
-            similarity: clamped,
-        })
     } else {
+        // A low RGB eye-patch similarity is not proof of a different person.
+        // Lighting, exposure, gaze, eyelid occlusion and camera processing can
+        // change this descriptor substantially. Keep it UNKNOWN until a
+        // validated identity model supplies calibrated stranger evidence.
         Some(EyeEvaluation {
             decision: MatchDecision::Unknown,
             similarity: clamped,
@@ -560,14 +559,14 @@ mod tests {
     }
 
     #[test]
-    fn both_eyes_must_independently_confirm_stranger() {
+    fn low_similarity_is_not_proof_of_stranger() {
         let mut engine = PrototypeIrisEngine::default();
         for t in [100, 200] {
             let output = engine.step(frame(t, Some(eye(0.2)), Some(eye(0.3))));
             assert_eq!(output.overall_decision, MatchDecision::Unknown);
         }
         let output = engine.step(frame(300, Some(eye(0.2)), Some(eye(0.3))));
-        assert_eq!(output.overall_decision, MatchDecision::Stranger);
+        assert_eq!(output.overall_decision, MatchDecision::Unknown);
         assert!(!output.single_eye_stranger_alert);
     }
 
