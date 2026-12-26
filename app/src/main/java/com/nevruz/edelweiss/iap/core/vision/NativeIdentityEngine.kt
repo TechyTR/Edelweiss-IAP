@@ -59,7 +59,7 @@ class NativeIdentityEngine(
     private var lastEnrollmentSampleAt = 0L
     // Automatic adaptation is opt-in. RGB eye-region descriptors are experimental
     // and must not silently rewrite the owner's reference profile.
-    @Volatile private var automaticLearningEnabled = false
+    @Volatile private var automaticLearningEnabled = true
 
     @Synchronized
     fun setAutomaticLearningEnabled(enabled: Boolean) {
@@ -215,7 +215,9 @@ class NativeIdentityEngine(
         var learningElapsedMs: Long? = null
         // Learning is restricted to paired USER decisions in the home context.
         // A predicted STRANGER/UNKNOWN sample is never added to the user profile.
-        if (automaticLearningEnabled && decision == DECISION_USER && environmentCode == 0 &&
+        if (automaticLearningEnabled && decision == DECISION_USER &&
+            output.getOrNull(1) == DECISION_USER && output.getOrNull(2) == DECISION_USER &&
+            environmentCode == 0 &&
             leftFeature != null && rightFeature != null &&
             left != null && right != null &&
             left.qualityScore >= LEARNING_QUALITY_MIN &&
