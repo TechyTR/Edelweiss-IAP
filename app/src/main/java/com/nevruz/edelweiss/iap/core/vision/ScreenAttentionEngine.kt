@@ -8,6 +8,7 @@ import kotlin.math.sqrt
 enum class AttentionState { UNKNOWN, NOT_LOOKING, LOOKING }
 
 data class TrackedAttention(
+    val faceIndex: Int,
     val trackId: Long,
     val state: AttentionState,
     val score: Float,
@@ -96,9 +97,10 @@ class ScreenAttentionEngine {
             assigned.firstOrNull { it.first == index }?.second?.let { ownerTrackId = it.id }
         }
 
-        val people = assigned.map { (_, track) ->
+        val people = assigned.map { (faceIndex, track) ->
             TrackedAttention(
-                trackId = track.id, state = track.state, score = track.score,
+                faceIndex = faceIndex,
+                trackId = track.id, state = track.state,
                 confidence = track.confidence, isOwner = track.id == ownerTrackId,
                 gazeMode = track.gazeMode
             )
@@ -212,7 +214,7 @@ class ScreenAttentionEngine {
 
     companion object {
         private const val TRACK_TTL_MS = 1_000L
-        private const val MAX_TRACKED_FACES = 3
+        private const val MAX_TRACKED_FACES = 5
         private const val MAX_ASSOCIATION_COST = 0.18f
         private const val MIN_HEAD_PITCH = 0.12f
         private const val MAX_HEAD_PITCH = 0.62f

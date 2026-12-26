@@ -171,6 +171,36 @@ class NativeIdentityEngine(
         enrollmentSampleCount = 0
     }
 
+    /**
+     * Compares one tracked face's own eye descriptors with the enrolled owner
+     * profile. Both eyes must clear the conservative owner threshold. A weak
+     * match remains UNKNOWN: RGB descriptor distance is not validated evidence
+     * that someone is a stranger.
+     */
+    @Synchronized
+    fun evaluateFaceIdentity(
+        eyes: List<IrisEyePoint>,
+        frameWidth: Int,
+        frameHeight: Int
+    ): Int {
+        if (!isEnrolled || frameWidth <= 0 || frameHeight <= 0) return DECISION_UNKNOWN
+        val left = eyes.firstOrNull { it.side == 0 } ?: return DECISION_UNKNOWN
+        val right = eyes.firstOrNull { it.side == 1 } ?: return DECISION_UNKNOWN
+        if (!IrisCaptureQualityEvaluator.isEyeUsable(left) ||
+            !IrisCaptureQualityEvaluator.isEyeUsable(right)
+        ) return DECISION_UNKNOWN
+        val leftFeature = left.rgbFeature ?: return DECISION_UNKNOWN
+        val rightFeature = right.rgbFeature ?: return DECISION_UNKNOWN
+        if (leftFeature.isEmpty() || rightFeature.isEmpty()) return DECISION_UNKNOWN
+        val leftSimilarity = NativeBridge.identityEngineSimilarity(leftHandle, leftFeature)
+        val rightSimilarity = NativeBridge.identityEngineSimilarity(rightHandle, rightFeature)
+        return if (
+            leftSimilarity.isFinite() && rightSimilarity.isFinite() &&
+            leftSimilarity >= MULTI_FACE_OWNER_THRESHOLD &&
+            rightSimilarity >= MULTI_FACE_OWNER_THRESHOLD
+        ) DECISION_USER else DECISION_UNKNOWN
+    }
+
     @Synchronized
     fun evaluate(frame: IrisFrameResult, environmentCode: Int = 0): IdentityEvaluation {
         if (stateHandle == 0L) return IdentityEvaluation(
@@ -479,6 +509,7 @@ class NativeIdentityEngine(
         const val DECISION_STRANGER = 2
 
         private const val STATE_IDLE = 0
+        private const val MULTI_FACE_OWNER_THRESHOLD = 0.72f
         private const val REQUIRED_ENROLLMENT_SAMPLES = 10
         private const val MAX_ENROLLMENT_SAMPLES = 30
         private const val ENROLLMENT_SAMPLE_INTERVAL_MS = 450L

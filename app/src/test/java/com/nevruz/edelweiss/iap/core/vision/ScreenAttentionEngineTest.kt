@@ -13,6 +13,24 @@ class ScreenAttentionEngineTest {
         leftEyeVisibility = 0.9f, rightEyeVisibility = 0.9f
     )
 
+    @Test fun fivePeopleAreTrackedIndependentlyInOneFrame() {
+        val engine = ScreenAttentionEngine()
+        val faces = (0 until 5).map { index ->
+            directFace().copy(
+                centerX = 0.12f + index * 0.18f,
+                centerY = 0.45f + (index % 2) * 0.08f
+            )
+        }
+        val first = engine.process(faces, 100)
+        assertEquals(5, first.people.size)
+        assertEquals(5, first.people.map { it.trackId }.toSet().size)
+        engine.process(faces, 350)
+        val third = engine.process(faces, 650)
+        assertEquals(5, third.people.size)
+        assertEquals(first.people.map { it.trackId }.toSet(), third.people.map { it.trackId }.toSet())
+        assertTrue(third.people.all { it.state == AttentionState.LOOKING })
+    }
+
     @Test fun directGazeRequiresSustainedEvidence() {
         val engine = ScreenAttentionEngine()
         assertEquals(AttentionState.UNKNOWN, engine.process(listOf(directFace()), 100).people.single().state)

@@ -817,7 +817,8 @@ private data class EyeOverlayMarker(
     val y: Float,
     val frameWidth: Int,
     val frameHeight: Int,
-    val decision: Int
+    val decision: Int,
+    val label: String
 )
 
 @Composable
@@ -888,13 +889,18 @@ private fun IapTestScreen(
                     } else identityEngine.enrollmentSampleCount
 
                     val evaluation = identityEngine.evaluate(frame)
+                    val faceIdentityDecisions = frame.faceObservations.map { observation ->
+                        identityEngine.evaluateFaceIdentity(
+                            observation.eyes, frame.frameWidth, frame.frameHeight
+                        )
+                    }
+                    val verifiedOwnerIndex = faceIdentityDecisions.indexOfFirst {
+                        it == NativeIdentityEngine.DECISION_USER
+                    }.takeIf { it >= 0 }
                     val attention = attentionEngine.process(
                         faces = frame.attentionFaces,
                         timestampMs = android.os.SystemClock.elapsedRealtime(),
-                        directlyVerifiedOwnerIndex = if (
-                            frame.faceCount == 1 &&
-                            evaluation.decision == NativeIdentityEngine.DECISION_USER
-                        ) 0 else null,
+                        directlyVerifiedOwnerIndex = verifiedOwnerIndex,
                         sensorSnapshot = sensorFusion.snapshot(),
                         calibrationProfile = gazeCalibrationProfile
                     )
@@ -968,30 +974,31 @@ private fun IapTestScreen(
                         " · Sol kalite: " + leftQuality +
                         " · Sağ kalite: " + rightQuality
 
-                    // Multi-face frames intentionally do not reuse the first face's
-                    // eye descriptors for another person. Show an explicit UNKNOWN
-                    // marker for every detected face until face-specific identity
-                    // descriptors and tracking are available.
-                    val markers = if (frame.faceCount > 1) {
-                        frame.attentionFaces.map { face ->
-                            EyeOverlayMarker(
-                                x = face.centerX,
-                                y = face.centerY,
-                                frameWidth = frame.frameWidth,
-                                frameHeight = frame.frameHeight,
-                                decision = NativeIdentityEngine.DECISION_UNKNOWN
-                            )
+                    // Each marker is built from the same face-indexed record used
+                    // by attention tracking; no first-face eye data is reused.
+                    val markers = frame.faceObservations.mapIndexed { index, observation ->
+                        val tracked = attention.people.firstOrNull { it.faceIndex == index }
+                        val decision = faceIdentityDecisions.getOrElse(index) {
+                            NativeIdentityEngine.DECISION_UNKNOWN
                         }
-                    } else {
-                        frame.eyes.map { eye ->
-                            EyeOverlayMarker(
-                                x = eye.x,
-                                y = eye.y,
-                                frameWidth = frame.frameWidth,
-                                frameHeight = frame.frameHeight,
-                                decision = if (eye.side == 0) evaluation.leftDecision else evaluation.rightDecision
-                            )
+                        val gazeLabel = when (tracked?.state) {
+                            com.nevruz.edelweiss.iap.core.vision.AttentionState.LOOKING -> "LOOKING"
+                            com.nevruz.edelweiss.iap.core.vision.AttentionState.NOT_LOOKING -> "NOT LOOKING"
+                            else -> "GAZE UNKNOWN"
                         }
+                        val identityLabel = when (decision) {
+                            NativeIdentityEngine.DECISION_USER -> "USER"
+                            NativeIdentityEngine.DECISION_STRANGER -> "STRANGER"
+                            else -> "UNKNOWN"
+                        }
+                        EyeOverlayMarker(
+                            x = observation.attention.centerX,
+                            y = observation.attention.centerY,
+                            frameWidth = frame.frameWidth,
+                            frameHeight = frame.frameHeight,
+                            decision = decision,
+                            label = "P${tracked?.trackId ?: index + 1} · $identityLabel · $gazeLabel"
+                        )
                     }
 
                     activity.runOnUiThread {
@@ -1111,7 +1118,7 @@ private fun IapTestScreen(
                 verticalArrangement = Arrangement.spacedBy(5.dp)
             ) {
                 Text(
-                    decisionText,
+                    marker.label,
                     modifier = Modifier.clip(RoundedCornerShape(50))
                         .background(Color(0xDD101820))
                         .border(1.dp, markerColor.copy(alpha = 0.85f), RoundedCornerShape(50))

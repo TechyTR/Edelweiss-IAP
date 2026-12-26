@@ -73,6 +73,12 @@ data class FaceAttentionObservation(
     val rightEyeChromaticConfidence: Float? = null
 )
 
+data class FaceIrisObservation(
+    val attention: FaceAttentionObservation,
+    val eyes: List<IrisEyePoint>,
+    val faceSupport: FaceSupportGeometry?
+)
+
 data class IrisFrameResult(
     // Sorted by image X coordinate: eyes[0] is image-left, eyes[1] image-right.
     // Each side keeps its own descriptor and image-quality measurements.
@@ -85,7 +91,10 @@ data class IrisFrameResult(
     val singleEyeMode: Boolean = false,
     val lumaStdDev: Float = 0f,
     val faceSupport: FaceSupportGeometry? = null,
-    val attentionFaces: List<FaceAttentionObservation> = emptyList()
+    val attentionFaces: List<FaceAttentionObservation> = emptyList(),
+    // Face-scoped eye descriptors preserve the association between each face
+    // and its own eye pair. Never infer another person's identity from eyes[0].
+    val faceObservations: List<FaceIrisObservation> = emptyList()
 )
 
 private data class LumaStats(val mean: Int, val standardDeviation: Float)
@@ -161,17 +170,20 @@ class IrisLandmarkAnalyzer(
                 val result = landmarker.detectForVideo(mpImage, timestamp)
                 val faces = result.faceLandmarks()
                 val face = faces.singleOrNull()
-                // Keep all detected faces for attention analysis. Identity enrollment
-                // remains single-person-only; multi-face frames never enter that path.
-                val attentionFaces = faces.mapNotNull { extractAttentionObservation(it, bitmap) }
-                val eyes = if (face != null && face.size >= 478) {
-                    listOfNotNull(
-                        irisPoint(face, 468, 469, 471, bitmap, intArrayOf(33, 160, 158, 133, 153, 144)),
-                        irisPoint(face, 473, 474, 476, bitmap, intArrayOf(362, 387, 385, 263, 373, 380))
-                    ).sortedBy { it.x }
-                } else {
-                    emptyList()
+                // Extract a separate eye pair and attention observation for each
+                // detected face. Enrollment remains deliberately single-person.
+                val faceObservations = faces.mapNotNull { landmarks ->
+                    val attention = extractAttentionObservation(landmarks, bitmap) ?: return@mapNotNull null
+                    val faceEyes = if (landmarks.size >= 478) {
+                        listOfNotNull(
+                            irisPoint(landmarks, 468, 469, 471, bitmap, intArrayOf(33, 160, 158, 133, 153, 144)),
+                            irisPoint(landmarks, 473, 474, 476, bitmap, intArrayOf(362, 387, 385, 263, 373, 380))
+                        ).sortedBy { it.x }
+                    } else emptyList()
+                    FaceIrisObservation(attention, faceEyes, extractFaceSupport(landmarks))
                 }
+                val attentionFaces = faceObservations.map { it.attention }
+                val eyes = faceObservations.singleOrNull()?.eyes ?: emptyList()
 
                 val luma = measureLuma(imageProxy)
                 val eyeQuality = if (eyes.isEmpty()) 0f else eyes.map { it.qualityScore }.average().toFloat()
@@ -189,7 +201,8 @@ class IrisLandmarkAnalyzer(
                             singleEyeMode = eyes.size == 1,
                             lumaStdDev = luma.standardDeviation,
                             faceSupport = face?.let { extractFaceSupport(it) },
-                            attentionFaces = attentionFaces
+                            attentionFaces = attentionFaces,
+                            faceObservations = faceObservations
                         )
                     )
                 }
@@ -491,6 +504,6 @@ class IrisLandmarkAnalyzer(
 
     companion object {
         // Bounded to keep multi-face detection practical on mobile CPUs.
-        private const val MAX_DETECTED_FACES = 3
+        private const val MAX_DETECTED_FACES = 5
     }
 }
