@@ -2,10 +2,12 @@ package com.nevruz.edelweiss.iap.ui
 
 import android.Manifest
 import android.content.pm.PackageManager
+import android.graphics.ImageDecoder
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -24,6 +26,7 @@ import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.runtime.*
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -46,6 +49,11 @@ import com.nevruz.edelweiss.iap.ui.liquidglass.isGlassBlurSupported
 import com.nevruz.edelweiss.iap.core.vision.IrisCaptureQuality
 import com.nevruz.edelweiss.iap.core.vision.IrisCaptureQualityEvaluator
 import com.nevruz.edelweiss.iap.core.vision.IrisFrameResult
+import com.nevruz.edelweiss.iap.core.vision.IrisLandmarkAnalyzer
+import com.google.mediapipe.tasks.vision.core.RunningMode
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import com.nevruz.edelweiss.iap.core.vision.NativeIdentityEngine
 import com.nevruz.edelweiss.iap.core.vision.DecisionLogEntry
 import com.nevruz.edelweiss.iap.core.vision.DecisionLogRepository
@@ -118,8 +126,8 @@ class MainActivity : ComponentActivity() {
             }
             val decisionLog = remember { DecisionLogRepository(this@MainActivity) }
             var logRevision by remember { mutableIntStateOf(0) }
-            var page by remember { mutableStateOf(IapPage.HOME) }
-            var selectedNavigationIndex by remember { mutableIntStateOf(0) }
+            var page by remember { mutableStateOf(if (identityEngine.isEnrolled) IapPage.HOME else IapPage.TEST) }
+            var selectedNavigationIndex by remember { mutableIntStateOf(if (identityEngine.isEnrolled) 0 else 1) }
             var enrolled by remember { mutableStateOf(identityEngine.isEnrolled) }
             var privacyEnabled by remember { mutableStateOf(true) }
             var visualTheme by remember {
@@ -854,6 +862,9 @@ private fun IapTestScreen(
     var calibrationSamples by remember { mutableStateOf(emptyList<GazeCalibrationSample>()) }
     var calibrationTargetIndex by remember { mutableIntStateOf(-1) }
     var calibrationStatus by remember { mutableStateOf("Bakış kalibrasyonu yapılmadı") }
+    var isImportingImages by remember { mutableStateOf(false) }
+    var imageImportStatus by remember { mutableStateOf("Farklı açılardan fotoğraf ekleyebilirsin.") }
+    val enrollmentScope = rememberCoroutineScope()
     var latestCalibrationObservation by remember { mutableStateOf<FaceAttentionObservation?>(null) }
     val calibrationTargets = remember {
         listOf(
@@ -873,6 +884,88 @@ private fun IapTestScreen(
     ) { granted ->
         cameraGranted = granted
         cameraError = if (granted) null else "Kamera izni verilmedi."
+    }
+
+    val imagePickerLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.PickMultipleVisualMedia(maxItems = 8)
+    ) { uris ->
+        if (uris.isNotEmpty() && !isImportingImages) {
+            enrollmentScope.launch {
+                isImportingImages = true
+                imageImportStatus = "Fotoğraflar analiz ediliyor…"
+                try {
+                    if (!identityEngine.isCollectingEnrollment) {
+                        identityEngine.beginEnrollment()
+                        isCollecting = true
+                        enrollmentProgress = 0
+                    }
+                    val result = withContext(Dispatchers.IO) {
+                        val acceptedFrames = mutableListOf<IrisFrameResult>()
+                        var skipped = 0
+                        val stillAnalyzer = IrisLandmarkAnalyzer(
+                            context = context,
+                            onResult = {},
+                            onError = {},
+                            runningMode = RunningMode.IMAGE
+                        )
+                        try {
+                            uris.forEach { uri ->
+                                var bitmap: android.graphics.Bitmap? = null
+                                try {
+                                    val source = ImageDecoder.createSource(context.contentResolver, uri)
+                                    bitmap = ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
+                                        decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+                                        val scale = minOf(
+                                            1f,
+                                            1600f / maxOf(info.size.width, info.size.height).toFloat()
+                                        )
+                                        decoder.setTargetSize(
+                                            (info.size.width * scale).toInt().coerceAtLeast(1),
+                                            (info.size.height * scale).toInt().coerceAtLeast(1)
+                                        )
+                                    }
+                                    val frame = stillAnalyzer.analyzeStillImage(bitmap)
+                                    if (frame != null && frame.faceCount == 1) {
+                                        acceptedFrames += frame
+                                    } else {
+                                        skipped++
+                                    }
+                                } catch (_: Exception) {
+                                    skipped++
+                                } finally {
+                                    bitmap?.recycle()
+                                }
+                            }
+                        } finally {
+                            stillAnalyzer.close()
+                        }
+                        acceptedFrames to skipped
+                    }
+                    val before = identityEngine.enrollmentSampleCount
+                    result.first.forEach { frame ->
+                        identityEngine.collectEnrollmentFrame(frame, enforceCameraInterval = false)
+                    }
+                    enrollmentProgress = identityEngine.enrollmentSampleCount
+                    val added = enrollmentProgress - before
+                    imageImportStatus = "$added kaliteli fotoğraf örneği eklendi · ${result.second} fotoğraf atlandı"
+                } catch (error: Exception) {
+                    imageImportStatus = "Fotoğraf analizi başarısız: ${error.localizedMessage ?: "bilinmeyen hata"}"
+                } finally {
+                    isImportingImages = false
+                }
+            }
+        }
+    }
+    LaunchedEffect(Unit) {
+        if (!cameraGranted) permissionLauncher.launch(Manifest.permission.CAMERA)
+    }
+    LaunchedEffect(cameraGranted, enrolled) {
+        if (cameraGranted && !enrolled && !identityEngine.isCollectingEnrollment) {
+            identityEngine.beginEnrollment()
+            isCollecting = true
+            enrollmentProgress = 0
+            identityStatus = "Iris ID kaydı başladı · kaliteli göz örnekleri bekleniyor"
+        }
     }
 
     BoxWithConstraints(Modifier.fillMaxSize().background(palette.testBackground)) {
@@ -1295,6 +1388,33 @@ private fun IapTestScreen(
                     permissionLauncher.launch(Manifest.permission.CAMERA)
                 }
             }
+                if (!enrolled) {
+                    TextButton(
+                        enabled = !isImportingImages,
+                        onClick = {
+                            imagePickerLauncher.launch(
+                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                            )
+                        }
+                    ) {
+                        Text(
+                            if (isImportingImages) "Fotoğraflar işleniyor…" else "Farklı açılardan fotoğraf ekle",
+                            color = Color(0xFF9EDFF5)
+                        )
+                    }
+                    Text(
+                        imageImportStatus,
+                        color = Color.White.copy(alpha = 0.72f),
+                        style = MaterialTheme.typography.labelSmall,
+                        maxLines = 2
+                    )
+                    Text(
+                        "Önden, hafif sağ/sol ve hafif yukarı/aşağı açılardan; iki gözün de net göründüğü fotoğrafları seç.",
+                        color = Color.White.copy(alpha = 0.58f),
+                        style = MaterialTheme.typography.labelSmall,
+                        maxLines = 2
+                    )
+                }
         }
     }
 }

@@ -115,7 +115,8 @@ private data class EyeRegionStats(
 class IrisLandmarkAnalyzer(
     context: Context,
     private val onResult: (IrisFrameResult) -> Unit,
-    private val onError: (Exception) -> Unit
+    private val onError: (Exception) -> Unit,
+    private val runningMode: RunningMode = RunningMode.VIDEO
 ) : ImageAnalysis.Analyzer {
 
     private val landmarker: FaceLandmarker
@@ -134,7 +135,7 @@ class IrisLandmarkAnalyzer(
         }
         val options = FaceLandmarker.FaceLandmarkerOptions.builder()
             .setBaseOptions(BaseOptions.builder().setModelAssetPath("face_landmarker.task").build())
-            .setRunningMode(RunningMode.VIDEO)
+            .setRunningMode(runningMode)
             .setNumFaces(MAX_DETECTED_FACES)
             .setMinFaceDetectionConfidence(0.55f)
             .setMinFacePresenceConfidence(0.55f)
@@ -214,6 +215,54 @@ class IrisLandmarkAnalyzer(
         } finally {
             bitmap?.recycle()
             imageProxy.close()
+        }
+    }
+
+    /**
+     * Runs one gallery bitmap through an IMAGE-mode FaceLandmarker instance.
+     * The caller owns the bitmap and must recycle it after this call. Only
+     * numeric eye descriptors are returned; the source image is never stored.
+     */
+    @Synchronized
+    fun analyzeStillImage(bitmap: Bitmap): IrisFrameResult? {
+        if (runningMode != RunningMode.IMAGE || closed ||
+            bitmap.width < 64 || bitmap.height < 64
+        ) return null
+
+        val mpImage = BitmapImageBuilder(bitmap).build()
+        try {
+            val result = landmarker.detect(mpImage)
+            val faces = result.faceLandmarks()
+            val faceObservations = faces.mapNotNull { landmarks ->
+                val attention = extractAttentionObservation(landmarks, bitmap)
+                    ?: return@mapNotNull null
+                val faceEyes = if (landmarks.size >= 478) {
+                    listOfNotNull(
+                        irisPoint(landmarks, 468, 469, 471, bitmap, intArrayOf(33, 160, 158, 133, 153, 144)),
+                        irisPoint(landmarks, 473, 474, 476, bitmap, intArrayOf(362, 387, 385, 263, 373, 380))
+                    ).sortedBy { it.x }
+                } else emptyList()
+                FaceIrisObservation(attention, faceEyes, extractFaceSupport(landmarks))
+            }
+            val face = faces.singleOrNull()
+            val eyes = faceObservations.singleOrNull()?.eyes ?: emptyList()
+            val luma = measureLuma(bitmap)
+            val quality = if (eyes.isEmpty()) 0f else eyes.map { it.qualityScore }.average().toFloat()
+            return IrisFrameResult(
+                eyes = eyes,
+                faceCount = faces.size,
+                frameWidth = bitmap.width,
+                frameHeight = bitmap.height,
+                averageLuma = luma.mean,
+                lumaQualityScore = quality,
+                singleEyeMode = eyes.size == 1,
+                lumaStdDev = luma.standardDeviation,
+                faceSupport = face?.let { extractFaceSupport(it) },
+                attentionFaces = faceObservations.map { it.attention },
+                faceObservations = faceObservations
+            )
+        } finally {
+            mpImage.close()
         }
     }
 
@@ -471,6 +520,31 @@ class IrisLandmarkAnalyzer(
             sharpnessScore = sharpnessScore.toFloat(),
             clippedFraction = (clipped.toFloat() / count)
         )
+    }
+
+    private fun measureLuma(bitmap: Bitmap): LumaStats {
+        val stepY = maxOf(1, bitmap.height / 32)
+        val stepX = maxOf(1, bitmap.width / 32)
+        var sum = 0.0
+        var sumSquares = 0.0
+        var count = 0
+        for (y in 0 until bitmap.height step stepY) {
+            for (x in 0 until bitmap.width step stepX) {
+                val pixel = bitmap.getPixel(x, y)
+                val value = (
+                    0.299 * android.graphics.Color.red(pixel) +
+                    0.587 * android.graphics.Color.green(pixel) +
+                    0.114 * android.graphics.Color.blue(pixel)
+                )
+                sum += value
+                sumSquares += value * value
+                count++
+            }
+        }
+        if (count == 0) return LumaStats(0, 0f)
+        val mean = sum / count
+        val variance = (sumSquares / count - mean * mean).coerceAtLeast(0.0)
+        return LumaStats(mean.toInt(), sqrt(variance).toFloat())
     }
 
     private fun measureLuma(proxy: ImageProxy): LumaStats {

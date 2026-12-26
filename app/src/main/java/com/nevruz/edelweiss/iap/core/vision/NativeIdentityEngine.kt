@@ -82,7 +82,10 @@ class NativeIdentityEngine(
      * remains active so later, clearer frames can complete enrollment.
      */
     @Synchronized
-    fun collectEnrollmentFrame(frame: IrisFrameResult): Int {
+    fun collectEnrollmentFrame(
+        frame: IrisFrameResult,
+        enforceCameraInterval: Boolean = true
+    ): Int {
         if (!isCollectingEnrollment || frame.faceCount != 1 || frame.faceSupport == null) {
             return enrollmentSampleCount
         }
@@ -94,7 +97,9 @@ class NativeIdentityEngine(
         if (left.rgbFeature == null || right.rgbFeature == null) return enrollmentSampleCount
 
         val now = SystemClock.elapsedRealtime()
-        if (lastEnrollmentSampleAt != 0L && now - lastEnrollmentSampleAt < ENROLLMENT_SAMPLE_INTERVAL_MS) {
+        if (enforceCameraInterval && lastEnrollmentSampleAt != 0L &&
+            now - lastEnrollmentSampleAt < ENROLLMENT_SAMPLE_INTERVAL_MS
+        ) {
             return enrollmentSampleCount
         }
         if (leftEnrollmentSamples.size >= MAX_ENROLLMENT_SAMPLES) return enrollmentSampleCount
@@ -254,6 +259,8 @@ class NativeIdentityEngine(
             environmentCode == 0 &&
             leftFeature != null && rightFeature != null &&
             left != null && right != null &&
+            IrisCaptureQualityEvaluator.isEyeUsable(left) &&
+            IrisCaptureQualityEvaluator.isEyeUsable(right) &&
             left.qualityScore >= LEARNING_QUALITY_MIN &&
             right.qualityScore >= LEARNING_QUALITY_MIN
         ) {
@@ -520,7 +527,7 @@ class NativeIdentityEngine(
         private const val REQUIRED_ENROLLMENT_SAMPLES = 10
         private const val MAX_ENROLLMENT_SAMPLES = 30
         private const val ENROLLMENT_SAMPLE_INTERVAL_MS = 450L
-                private const val LEARNING_QUALITY_MIN = 0.42f
+        private const val LEARNING_QUALITY_MIN = 0.55f
         private const val MIN_ENROLLMENT_STABILITY = 0.70f
         private const val MAX_LEARNED_PAIRS = 31
         private const val FACE_CONTINUITY_WINDOW_MS = 2_000L
