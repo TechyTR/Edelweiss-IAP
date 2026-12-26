@@ -82,8 +82,9 @@ class ScreenAttentionEngineTest {
             timestampNanos = 400_000_000L, rotationMatrix = null, orientationRadians = null,
             angularVelocityRadPerSec = 2f, accelerationMagnitude = 9.81f, linearAccelerationMagnitude = 0f,
             ambientLux = 100f, proximityCm = 10f, sampleAgeMs = 5,
-            gyroSampleAgeMs = 5, accelerationSampleAgeMs = 5,
-            lightSampleAgeMs = 5, proximitySampleAgeMs = 5, rotationSampleAgeMs = 5
+            gyroSampleAgeMs = 5, accelerationSampleAgeMs = 5, linearAccelerationSampleAgeMs = 5,
+            lightSampleAgeMs = 5, proximitySampleAgeMs = 5, rotationSampleAgeMs = 5,
+            rotationTimestampNanos = 400_000_000L
         )
         val reset = engine.process(listOf(directFace()), 400, sensorSnapshot = moving)
         assertEquals(AttentionState.UNKNOWN, reset.people.single().state)

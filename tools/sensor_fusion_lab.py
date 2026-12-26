@@ -13,7 +13,6 @@ import math
 from pathlib import Path
 from typing import Iterable
 
-GRAVITY = 9.80665
 GYRO_MOTION_LIMIT = 1.35
 LINEAR_ACCEL_LIMIT = 2.8
 
@@ -51,20 +50,22 @@ def analyze_rows(rows: Iterable[dict[str, str]]) -> list[dict[str, str]]:
         lux = number(row, "ambient_lux")
         proximity = number(row, "proximity_cm")
         camera_time = number(row, "camera_timestamp_ms")
-        age = abs(camera_time - timestamp) if camera_time is not None else 0.0
-        fresh = camera_time is None or age <= 250.0
+        age = camera_time - timestamp if camera_time is not None else 0.0
+        fresh = camera_time is None or 0.0 <= age <= 250.0
 
-        quality = 1.0 if fresh else 0.82
-        if lux is not None and lux < 8.0:
-            quality *= 0.72
-        if proximity is not None and proximity < 4.5:
-            quality *= 0.82
         moving = fresh and (
             (gyro_mag is not None and gyro_mag >= GYRO_MOTION_LIMIT)
             or (linear_accel is not None and linear_accel >= LINEAR_ACCEL_LIMIT)
         )
-        if moving:
-            quality *= 0.68
+        quality = 0.82
+        if fresh:
+            quality = 1.0
+            if lux is not None and lux < 8.0:
+                quality *= 0.72
+            if proximity is not None and proximity < 4.5:
+                quality *= 0.82
+            if moving:
+                quality *= 0.68
 
         output.append({
             **row,
@@ -81,7 +82,7 @@ def analyze_rows(rows: Iterable[dict[str, str]]) -> list[dict[str, str]]:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("input", type=Path, help="sensor CSV exported from the app")
+    parser.add_argument("input", type=Path, help="sensor CSV recording")
     parser.add_argument("-o", "--output", type=Path, help="output CSV (default: <input>.analyzed.csv)")
     args = parser.parse_args()
     destination = args.output or args.input.with_name(args.input.stem + ".analyzed.csv")
