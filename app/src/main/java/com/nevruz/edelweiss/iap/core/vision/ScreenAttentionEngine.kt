@@ -101,8 +101,8 @@ class ScreenAttentionEngine {
             TrackedAttention(
                 faceIndex = faceIndex,
                 trackId = track.id, state = track.state,
-                confidence = track.confidence, isOwner = track.id == ownerTrackId,
-                gazeMode = track.gazeMode
+                score = track.score, confidence = track.confidence,
+                isOwner = track.id == ownerTrackId, gazeMode = track.gazeMode
             )
         }
         val otherLooking = people.count { !it.isOwner && it.state == AttentionState.LOOKING }

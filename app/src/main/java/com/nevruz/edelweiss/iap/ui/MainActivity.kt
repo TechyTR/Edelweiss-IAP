@@ -847,6 +847,7 @@ private fun IapTestScreen(
     var eyeMarkers by remember { mutableStateOf(emptyList<EyeOverlayMarker>()) }
     var attentionStatus by remember { mutableStateOf("Dikkat analizi bekleniyor") }
     val attentionEngine = remember { com.nevruz.edelweiss.iap.core.vision.ScreenAttentionEngine() }
+    val identityDecisionStabilizer = remember { FaceIdentityDecisionStabilizer() }
     val sensorFusion = remember { SensorFusionController(context) }
     val gazeCalibrationEngine = remember { GazeCalibrationEngine() }
     var gazeCalibrationProfile by remember { mutableStateOf<GazeCalibrationEngine.Profile?>(null) }
@@ -889,21 +890,30 @@ private fun IapTestScreen(
                     } else identityEngine.enrollmentSampleCount
 
                     val evaluation = identityEngine.evaluate(frame)
-                    val faceIdentityDecisions = frame.faceObservations.map { observation ->
+                    val faceIdentityCandidates = frame.faceObservations.map { observation ->
                         identityEngine.evaluateFaceIdentity(
                             observation.eyes, frame.frameWidth, frame.frameHeight
                         )
                     }
-                    val verifiedOwnerIndex = faceIdentityDecisions.indexOfFirst {
+                    val verifiedOwnerIndex = faceIdentityCandidates.indexOfFirst {
                         it == NativeIdentityEngine.DECISION_USER
                     }.takeIf { it >= 0 }
+                    val frameTimestampMs = android.os.SystemClock.elapsedRealtime()
                     val attention = attentionEngine.process(
                         faces = frame.attentionFaces,
-                        timestampMs = android.os.SystemClock.elapsedRealtime(),
+                        timestampMs = frameTimestampMs,
                         directlyVerifiedOwnerIndex = verifiedOwnerIndex,
                         sensorSnapshot = sensorFusion.snapshot(),
                         calibrationProfile = gazeCalibrationProfile
                     )
+                    val faceIdentityDecisions = frame.faceObservations.mapIndexed { index, _ ->
+                        val trackId = attention.people.firstOrNull { it.faceIndex == index }?.trackId
+                        val candidate = faceIdentityCandidates.getOrElse(index) {
+                            NativeIdentityEngine.DECISION_UNKNOWN
+                        }
+                        if (trackId == null) NativeIdentityEngine.DECISION_UNKNOWN
+                        else identityDecisionStabilizer.update(trackId, candidate, frameTimestampMs)
+                    }
                     val sideGazeCount = attention.people.count {
                         it.state == com.nevruz.edelweiss.iap.core.vision.AttentionState.LOOKING &&
                             it.gazeMode == com.nevruz.edelweiss.iap.core.vision.GazeMode.SIDE
@@ -997,7 +1007,9 @@ private fun IapTestScreen(
                             frameWidth = frame.frameWidth,
                             frameHeight = frame.frameHeight,
                             decision = decision,
-                            label = "P${tracked?.trackId ?: index + 1} · $identityLabel · $gazeLabel"
+                            // The eye overlay must show only the identity state:
+                            // USER, STRANGER or UNKNOWN. Gaze stays in the HUD.
+                            label = identityLabel
                         )
                     }
 

@@ -5,6 +5,47 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ScreenAttentionEngineTest {
+    @Test fun strangerLabelRequiresThreeConsecutiveFramesPerTrack() {
+        val tracker = FaceIdentityDecisionStabilizer()
+        val stranger = NativeIdentityEngine.DECISION_STRANGER
+        assertEquals(NativeIdentityEngine.DECISION_UNKNOWN, tracker.update(11L, stranger, 100L))
+        assertEquals(NativeIdentityEngine.DECISION_UNKNOWN, tracker.update(11L, stranger, 300L))
+        assertEquals(NativeIdentityEngine.DECISION_STRANGER, tracker.update(11L, stranger, 500L))
+    }
+
+    @Test fun strangerEvidenceNeverTransfersBetweenFaceTracks() {
+        val tracker = FaceIdentityDecisionStabilizer()
+        val stranger = NativeIdentityEngine.DECISION_STRANGER
+        tracker.update(11L, stranger, 100L)
+        tracker.update(11L, stranger, 250L)
+        assertEquals(NativeIdentityEngine.DECISION_UNKNOWN, tracker.update(22L, stranger, 300L))
+        assertEquals(NativeIdentityEngine.DECISION_STRANGER, tracker.update(11L, stranger, 400L))
+    }
+
+    @Test fun uncertainFrameResetsStrangerCandidate() {
+        val tracker = FaceIdentityDecisionStabilizer()
+        val stranger = NativeIdentityEngine.DECISION_STRANGER
+        tracker.update(11L, stranger, 100L)
+        tracker.update(11L, stranger, 250L)
+        assertEquals(
+            NativeIdentityEngine.DECISION_UNKNOWN,
+            tracker.update(11L, NativeIdentityEngine.DECISION_UNKNOWN, 300L)
+        )
+        assertEquals(NativeIdentityEngine.DECISION_UNKNOWN, tracker.update(11L, stranger, 400L))
+    }
+
+    @Test fun userDecisionIsImmediateAndTrackScoped() {
+        val tracker = FaceIdentityDecisionStabilizer()
+        assertEquals(
+            NativeIdentityEngine.DECISION_USER,
+            tracker.update(11L, NativeIdentityEngine.DECISION_USER, 100L)
+        )
+        assertEquals(
+            NativeIdentityEngine.DECISION_UNKNOWN,
+            tracker.update(22L, NativeIdentityEngine.DECISION_UNKNOWN, 100L)
+        )
+    }
+
     private fun directFace() = FaceAttentionObservation(
         centerX = 0.5f, centerY = 0.5f, width = 0.25f, height = 0.35f,
         headYawProxy = 0f, headPitchProxy = 0.3f,
@@ -29,6 +70,17 @@ class ScreenAttentionEngineTest {
         assertEquals(5, third.people.size)
         assertEquals(first.people.map { it.trackId }.toSet(), third.people.map { it.trackId }.toSet())
         assertTrue(third.people.all { it.state == AttentionState.LOOKING })
+    }
+
+    @Test fun fivePeopleCanHaveOnlyOneVerifiedOwner() {
+        val engine = ScreenAttentionEngine()
+        val faces = (0 until 5).map { index ->
+            directFace().copy(centerX = 0.10f + index * 0.19f)
+        }
+        val result = engine.process(faces, 100L, directlyVerifiedOwnerIndex = 2)
+        assertEquals(1, result.people.count { it.isOwner })
+        assertEquals(2, result.people.single { it.isOwner }.faceIndex)
+        assertEquals(4, result.people.count { !it.isOwner })
     }
 
     @Test fun directGazeRequiresSustainedEvidence() {
