@@ -26,6 +26,7 @@ data class IrisEyePoint(
     val contrastStdDev: Float = 0f,
     val sharpnessScore: Float = 0f,
     val clippedFraction: Float = 0f,
+    val chromaticFeatures: EyeChromaticFeatures? = null,
     // 0 = image-left eye, 1 = image-right eye. Keeps a lone visible eye
     // assigned to its own profile instead of shifting it into the other side.
     val side: Int = if (x < 0.5f) 0 else 1
@@ -161,8 +162,8 @@ class IrisLandmarkAnalyzer(
                 val attentionFaces = faces.mapNotNull { extractAttentionObservation(it) }
                 val eyes = if (face != null && face.size >= 478) {
                     listOfNotNull(
-                        irisPoint(face, 468, 469, 471, bitmap),
-                        irisPoint(face, 473, 474, 476, bitmap)
+                        irisPoint(face, 468, 469, 471, bitmap, intArrayOf(33, 160, 158, 133, 153, 144)),
+                        irisPoint(face, 473, 474, 476, bitmap, intArrayOf(362, 387, 385, 263, 373, 380))
                     ).sortedBy { it.x }
                 } else {
                     emptyList()
@@ -300,7 +301,8 @@ class IrisLandmarkAnalyzer(
         centerIndex: Int,
         edgeAIndex: Int,
         edgeBIndex: Int,
-        bitmap: Bitmap
+        bitmap: Bitmap,
+        eyeContourIndices: IntArray
     ): IrisEyePoint? {
         val center = landmarks[centerIndex]
         val edgeA = landmarks[edgeAIndex]
@@ -317,6 +319,9 @@ class IrisLandmarkAnalyzer(
         val feature = NativeBridge.extractRgbIrisFeatureFromBitmap(
             bitmap, center.x(), center.y(), diameter
         )
+        val chromatic = EyeChromaticAnalyzer.analyze(
+            bitmap, landmarks, eyeContourIndices, centerIndex, diameter
+        )
         return IrisEyePoint(
             x = center.x(),
             y = center.y(),
@@ -327,6 +332,7 @@ class IrisLandmarkAnalyzer(
             contrastStdDev = region.contrastStdDev,
             sharpnessScore = region.sharpnessScore,
             clippedFraction = region.clippedFraction,
+            chromaticFeatures = chromatic,
             side = if (center.x() < 0.5f) 0 else 1
         )
     }
