@@ -25,7 +25,9 @@ jobs:
       - name: Run Rust identity-core tests
         run: cargo test --manifest-path native/identity-core/Cargo.toml
       - name: Validate Python tooling
-        run: python3 -m py_compile tools/validate_model.py
+        run: |
+          python3 -m py_compile tools/validate_model.py tools/evaluate_attention.py
+          python3 -m unittest discover -s tools/tests -v
 
   build:
     name: Build debug APK with Rust identity core
