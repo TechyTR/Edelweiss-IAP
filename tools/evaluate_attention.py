@@ -83,8 +83,35 @@ def evaluate(rows: list[dict[str, str]]) -> dict:
 
     per_scenario = {}
     for name, subset in sorted(scenarios.items()):
-        result = evaluate(subset) if name != "__recursive_guard__" else {}
-        per_scenario[name] = result["metrics"]
+        local = Counter()
+        local_abstentions = 0
+        for item in subset:
+            expected = item["expected"].strip().upper()
+            predicted = item["predicted"].strip().upper()
+            if predicted == "UNKNOWN":
+                local_abstentions += 1
+            else:
+                local[(expected, predicted)] += 1
+        stp = local[("LOOKING", "LOOKING")]
+        sfn = local[("LOOKING", "NOT_LOOKING")]
+        sfp = local[("NOT_LOOKING", "LOOKING")]
+        stn = local[("NOT_LOOKING", "NOT_LOOKING")]
+        sdecided = stp + sfn + sfp + stn
+        sprecision = stp / (stp + sfp) if stp + sfp else None
+        srecall = stp / (stp + sfn) if stp + sfn else None
+        sspecificity = stn / (stn + sfp) if stn + sfp else None
+        sf1 = (2 * sprecision * srecall / (sprecision + srecall)
+               if sprecision is not None and srecall is not None and sprecision + srecall else None)
+        per_scenario[name] = {
+            "samples": len(subset),
+            "abstentions": local_abstentions,
+            "coverage": rate(sdecided / len(subset) if subset else None),
+            "precision": rate(sprecision),
+            "recall": rate(srecall),
+            "f1": rate(sf1),
+            "specificity": rate(sspecificity),
+            "false_positive_rate": rate(1 - sspecificity if sspecificity is not None else None),
+        }
 
     return {
         "samples": total,
