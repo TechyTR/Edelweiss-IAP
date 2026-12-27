@@ -195,12 +195,6 @@ fun IrisAppScreen(
         currentTheme = initialTheme
     }
 
-    // Ayar anahtarları (Referans 1.png'deki 4 çubuk)
-    var irisTrackingEnabled by remember { mutableStateOf(false) }
-    var nightEyeComfortEnabled by remember { mutableStateOf(false) }
-    var adaptiveSecurityEnabled by remember { mutableStateOf(true) }
-    var hapticFeedbackEnabled by remember { mutableStateOf(true) }
-
     // Arka plan parmak takip (Glow) koordinatları
     var touchPosition by remember { mutableStateOf(Offset(540f, 350f)) }
     var isTouching by remember { mutableStateOf(false) }
@@ -330,14 +324,8 @@ fun IrisAppScreen(
                             currentTheme = it
                             onThemeSelected(it)
                         },
-                        irisTrackingEnabled = irisTrackingEnabled,
-                        onIrisTrackingChange = { irisTrackingEnabled = it },
-                        nightEyeComfortEnabled = nightEyeComfortEnabled,
-                        onNightEyeComfortChange = { nightEyeComfortEnabled = it },
-                        adaptiveSecurityEnabled = adaptiveSecurityEnabled,
-                        onAdaptiveSecurityChange = { adaptiveSecurityEnabled = it },
-                        hapticFeedbackEnabled = hapticFeedbackEnabled,
-                        onHapticFeedbackChange = { hapticFeedbackEnabled = it }
+                        onOpenCamera = onOpenCamera,
+                        onOpenIrisId = onOpenIrisId
                     )
                     IrisTab.CAMERA -> IrisCameraContent(
                         colors = colors,
@@ -364,14 +352,8 @@ private fun IrisHomeContent(
     colors: IrisUiColors,
     currentTheme: IrisThemeMode,
     onThemeSelected: (IrisThemeMode) -> Unit,
-    irisTrackingEnabled: Boolean,
-    onIrisTrackingChange: (Boolean) -> Unit,
-    nightEyeComfortEnabled: Boolean,
-    onNightEyeComfortChange: (Boolean) -> Unit,
-    adaptiveSecurityEnabled: Boolean,
-    onAdaptiveSecurityChange: (Boolean) -> Unit,
-    hapticFeedbackEnabled: Boolean,
-    onHapticFeedbackChange: (Boolean) -> Unit
+    onOpenCamera: () -> Unit,
+    onOpenIrisId: () -> Unit
 ) {
     Column(
         modifier = Modifier
@@ -379,80 +361,142 @@ private fun IrisHomeContent(
             .verticalScroll(rememberScrollState())
             .statusBarsPadding()
             .padding(horizontal = 20.dp)
-            .padding(top = 36.dp, bottom = 120.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
+            .padding(top = 22.dp, bottom = 112.dp),
+        verticalArrangement = Arrangement.spacedBy(18.dp)
     ) {
-        // Başlık Alanı
-        Text(
-            text = "Iris - 1.0",
-            fontSize = 44.sp,
-            fontWeight = FontWeight.Light,
-            color = colors.textPrimary,
-            letterSpacing = 2.sp
-        )
-        Spacer(modifier = Modifier.height(6.dp))
-        Text(
-            text = "Developed by Nevruz / Weiss2X",
-            fontSize = 14.sp,
-            color = colors.textSecondary,
-            letterSpacing = 0.5.sp
-        )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "Iris",
+                    fontSize = 30.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = colors.textPrimary
+                )
+                Text(
+                    text = "Göz analizi ve ekran gizliliği",
+                    fontSize = 13.sp,
+                    color = colors.textSecondary
+                )
+            }
+            Surface(
+                shape = CircleShape,
+                color = colors.toggleOnTrack.copy(alpha = 0.18f),
+                border = BorderStroke(1.dp, colors.toggleOnTrack.copy(alpha = 0.45f))
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Box(Modifier.size(7.dp).clip(CircleShape).background(colors.toggleOnTrack))
+                    Text("Hazır", color = colors.textPrimary, fontSize = 12.sp)
+                }
+            }
+        }
 
-        Spacer(modifier = Modifier.height(40.dp))
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(28.dp),
+            color = colors.cardSurface,
+            border = BorderStroke(1.dp, colors.cardBorder)
+        ) {
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(22.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Box(
+                    modifier = Modifier.size(116.dp)
+                        .clip(CircleShape)
+                        .background(colors.primaryAccent.copy(alpha = 0.10f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Canvas(Modifier.fillMaxSize()) {
+                        drawCircle(
+                            color = colors.primaryAccent.copy(alpha = 0.30f),
+                            radius = size.minDimension * 0.46f,
+                            style = Stroke(width = 1.5.dp.toPx())
+                        )
+                        drawCircle(
+                            color = colors.primaryAccent.copy(alpha = 0.20f),
+                            radius = size.minDimension * 0.34f,
+                            style = Stroke(width = 1.dp.toPx())
+                        )
+                    }
+                    Icon(
+                        imageVector = Icons.Rounded.Visibility,
+                        contentDescription = null,
+                        tint = colors.primaryAccent,
+                        modifier = Modifier.size(54.dp)
+                    )
+                }
+                Text(
+                    "Iris ID kayıtlı",
+                    color = colors.textPrimary,
+                    fontSize = 20.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Text(
+                    "Cihaz sahibi tanımlandı. Kamera testini başlatarak kişi ve bakış takibini görüntüleyebilirsin.",
+                    color = colors.textSecondary,
+                    fontSize = 13.sp,
+                    textAlign = TextAlign.Center
+                )
+                Button(
+                    onClick = onOpenCamera,
+                    modifier = Modifier.fillMaxWidth().height(50.dp),
+                    shape = RoundedCornerShape(16.dp)
+                ) {
+                    Icon(Icons.Rounded.PhotoCamera, contentDescription = null)
+                    Spacer(Modifier.width(9.dp))
+                    Text("Test kamerasını aç")
+                }
+                OutlinedButton(
+                    onClick = onOpenIrisId,
+                    modifier = Modifier.fillMaxWidth().height(46.dp),
+                    shape = RoundedCornerShape(16.dp),
+                    border = BorderStroke(1.dp, colors.cardBorder)
+                ) {
+                    Icon(Icons.Rounded.Visibility, contentDescription = null)
+                    Spacer(Modifier.width(8.dp))
+                    Text("Iris ID bilgileri")
+                }
+            }
+        }
 
-        // 1. Kart: Tema Seçici Çubuk (Frosted Glass, Material Design, Standard)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Surface(
+                modifier = Modifier.weight(1f),
+                shape = RoundedCornerShape(18.dp),
+                color = colors.cardSurface,
+                border = BorderStroke(1.dp, colors.cardBorder)
+            ) {
+                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                    Icon(Icons.Rounded.PhonelinkLock, contentDescription = null, tint = colors.primaryAccent)
+                    Text("Yerel işleme", color = colors.textPrimary, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                    Text("Veriler cihazda", color = colors.textSecondary, fontSize = 11.sp)
+                }
+            }
+            Surface(
+                modifier = Modifier.weight(1f),
+                shape = RoundedCornerShape(18.dp),
+                color = colors.cardSurface,
+                border = BorderStroke(1.dp, colors.cardBorder)
+            ) {
+                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                    Icon(Icons.Rounded.Groups, contentDescription = null, tint = colors.primaryAccent)
+                    Text("Kişi takibi", color = colors.textPrimary, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                    Text("Çoklu kişi analizi", color = colors.textSecondary, fontSize = 11.sp)
+                }
+            }
+        }
+
         IrisThemeSelectorCard(
             currentTheme = currentTheme,
             onThemeSelected = onThemeSelected,
-            colors = colors
-        )
-
-        Spacer(modifier = Modifier.height(16.dp))
-
-        // 2. Kart: İris Takibi (Büyük / Vurgulu kart)
-        IrisToggleCard(
-            title = "Gerçek Zamanlı İris Takibi",
-            subtitle = "Ön kamera ile mikro göz hareketlerini analiz eder",
-            icon = Icons.Rounded.Visibility,
-            checked = irisTrackingEnabled,
-            onCheckedChange = onIrisTrackingChange,
-            colors = colors,
-            isExpandedHeight = true
-        )
-
-        Spacer(modifier = Modifier.height(14.dp))
-
-        // 3. Kart: Gece Göz Konforu
-        IrisToggleCard(
-            title = "Göz Konforu Filtresi",
-            subtitle = "Düşük ışıkta kontrastı yumuşatır",
-            icon = Icons.Rounded.NightlightRound,
-            checked = nightEyeComfortEnabled,
-            onCheckedChange = onNightEyeComfortChange,
-            colors = colors
-        )
-
-        Spacer(modifier = Modifier.height(14.dp))
-
-        // 4. Kart: Uyarlanabilir Kimlik Güvenliği
-        IrisToggleCard(
-            title = "Uyarlanabilir Güvenlik",
-            subtitle = "Kimlik belleği doğrulamasını aktif tutar",
-            icon = Icons.Rounded.Security,
-            checked = adaptiveSecurityEnabled,
-            onCheckedChange = onAdaptiveSecurityChange,
-            colors = colors
-        )
-
-        Spacer(modifier = Modifier.height(14.dp))
-
-        // 5. Kart: Dokunsal Geri Bildirim
-        IrisToggleCard(
-            title = "Dokunsal Geri Bildirim",
-            subtitle = "Geçişlerde hafif titreşim verir",
-            icon = Icons.Rounded.Vibration,
-            checked = hapticFeedbackEnabled,
-            onCheckedChange = onHapticFeedbackChange,
             colors = colors
         )
     }
