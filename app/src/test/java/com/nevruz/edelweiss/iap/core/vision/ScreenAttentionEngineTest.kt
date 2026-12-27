@@ -34,15 +34,15 @@ class ScreenAttentionEngineTest {
         assertEquals(NativeIdentityEngine.DECISION_UNKNOWN, tracker.update(11L, stranger, 400L))
     }
 
-    @Test fun userDecisionIsImmediateAndTrackScoped() {
+    @Test fun userDecisionRequiresThreeConsecutiveFramesAndIsTrackScoped() {
         val tracker = FaceIdentityDecisionStabilizer()
-        assertEquals(
-            NativeIdentityEngine.DECISION_USER,
-            tracker.update(11L, NativeIdentityEngine.DECISION_USER, 100L)
-        )
+        val user = NativeIdentityEngine.DECISION_USER
+        assertEquals(NativeIdentityEngine.DECISION_UNKNOWN, tracker.update(11L, user, 100L))
+        assertEquals(NativeIdentityEngine.DECISION_UNKNOWN, tracker.update(11L, user, 250L))
+        assertEquals(user, tracker.update(11L, user, 400L))
         assertEquals(
             NativeIdentityEngine.DECISION_UNKNOWN,
-            tracker.update(22L, NativeIdentityEngine.DECISION_UNKNOWN, 100L)
+            tracker.update(22L, NativeIdentityEngine.DECISION_UNKNOWN, 400L)
         )
     }
 
