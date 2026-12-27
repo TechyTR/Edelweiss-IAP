@@ -28,6 +28,8 @@ class FaceIdentityDecisionStabilizer(
         if (candidate == NativeIdentityEngine.DECISION_UNKNOWN) {
             if (evidence == null) return NativeIdentityEngine.DECISION_UNKNOWN
             evidence.lastSeenMs = timestampMs
+            evidence.candidateDecision = NativeIdentityEngine.DECISION_UNKNOWN
+            evidence.consecutiveCandidateFrames = 0
             return if (evidence.confirmedDecision != NativeIdentityEngine.DECISION_UNKNOWN &&
                 timestampMs - evidence.confirmedAtMs <= confirmedGraceMs
             ) evidence.confirmedDecision else NativeIdentityEngine.DECISION_UNKNOWN
