@@ -76,7 +76,8 @@ data class FaceAttentionObservation(
 data class FaceIrisObservation(
     val attention: FaceAttentionObservation,
     val eyes: List<IrisEyePoint>,
-    val faceSupport: FaceSupportGeometry?
+    val faceSupport: FaceSupportGeometry?,
+    val identityDescriptor: FloatArray? = null
 )
 
 data class IrisFrameResult(
@@ -181,7 +182,14 @@ class IrisLandmarkAnalyzer(
                             irisPoint(landmarks, 473, 474, 476, bitmap, intArrayOf(362, 387, 385, 263, 373, 380))
                         ).sortedBy { it.x }
                     } else emptyList()
-                    FaceIrisObservation(attention, faceEyes, extractFaceSupport(landmarks))
+                    FaceIrisObservation(
+                        attention,
+                        faceEyes,
+                        extractFaceSupport(landmarks),
+                        FaceShapeDescriptor.extract(
+                            landmarks.map { FaceLandmarkPoint(it.x(), it.y(), it.z()) }
+                        )
+                    )
                 }
                 val attentionFaces = faceObservations.map { it.attention }
                 val eyes = faceObservations.singleOrNull()?.eyes ?: emptyList()
@@ -242,7 +250,14 @@ class IrisLandmarkAnalyzer(
                         irisPoint(landmarks, 473, 474, 476, bitmap, intArrayOf(362, 387, 385, 263, 373, 380))
                     ).sortedBy { it.x }
                 } else emptyList()
-                FaceIrisObservation(attention, faceEyes, extractFaceSupport(landmarks))
+                FaceIrisObservation(
+                        attention,
+                        faceEyes,
+                        extractFaceSupport(landmarks),
+                        FaceShapeDescriptor.extract(
+                            landmarks.map { FaceLandmarkPoint(it.x(), it.y(), it.z()) }
+                        )
+                    )
             }
             val face = faces.singleOrNull()
             val eyes = faceObservations.singleOrNull()?.eyes ?: emptyList()

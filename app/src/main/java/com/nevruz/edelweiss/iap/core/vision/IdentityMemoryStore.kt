@@ -26,7 +26,8 @@ data class IdentityMemorySnapshot(
     val enrolledAtEpochMs: Long,
     val leftBase: FloatArray,
     val rightBase: FloatArray,
-    val learnedPairs: List<StoredLearningPair>
+    val learnedPairs: List<StoredLearningPair>,
+    val faceSamples: List<FloatArray> = emptyList()
 )
 
 /**
@@ -54,7 +55,8 @@ class IdentityMemoryStore(context: Context) {
             val cipher = Cipher.getInstance(TRANSFORMATION)
             cipher.init(Cipher.DECRYPT_MODE, getOrCreateKey(), GCMParameterSpec(TAG_BITS, iv))
             val json = JSONObject(String(cipher.doFinal(ciphertext), Charsets.UTF_8))
-            if (json.optInt("version") != FORMAT_VERSION) return null
+            val storedVersion = json.optInt("version")
+            if (storedVersion !in 1..FORMAT_VERSION) return null
 
             val leftBase = json.floatArray("leftBase") ?: return null
             val rightBase = json.floatArray("rightBase") ?: return null
@@ -82,11 +84,21 @@ class IdentityMemoryStore(context: Context) {
                     right = right
                 )
             }
+            val faceSamples = mutableListOf<FloatArray>()
+            val storedFaceSamples = json.optJSONArray("faceSamples") ?: JSONArray()
+            for (index in 0 until storedFaceSamples.length()) {
+                val item = storedFaceSamples.optJSONObject(index) ?: continue
+                val vector = item.floatArray("vector") ?: continue
+                if (validVector(vector) &&
+                    (faceSamples.isEmpty() || vector.size == faceSamples.first().size)
+                ) faceSamples += vector
+            }
             val snapshot = IdentityMemorySnapshot(
                 enrolledAtEpochMs = json.optLong("enrolledAtEpochMs", now),
                 leftBase = leftBase,
                 rightBase = rightBase,
-                learnedPairs = pairs.takeLast(MAX_LEARNED_PAIRS)
+                learnedPairs = pairs.takeLast(MAX_LEARNED_PAIRS),
+                faceSamples = faceSamples.takeLast(MAX_FACE_SAMPLES)
             )
             // Rewrite after load to prune expired, invalid or excess samples.
             save(snapshot)
@@ -123,12 +135,17 @@ class IdentityMemoryStore(context: Context) {
                     .put("right", pair.right.toJson())
             )
         }
+        val faceSamples = JSONArray()
+        snapshot.faceSamples.filter { validVector(it) }.takeLast(MAX_FACE_SAMPLES).forEach { vector ->
+            faceSamples.put(JSONObject().put("vector", vector.toJson()))
+        }
         val json = JSONObject()
             .put("version", FORMAT_VERSION)
             .put("enrolledAtEpochMs", snapshot.enrolledAtEpochMs)
             .put("leftBase", snapshot.leftBase.toJson())
             .put("rightBase", snapshot.rightBase.toJson())
             .put("learnedPairs", samples)
+            .put("faceSamples", faceSamples)
             .toString()
             .toByteArray(Charsets.UTF_8)
 
@@ -202,9 +219,10 @@ class IdentityMemoryStore(context: Context) {
         private const val TRANSFORMATION = "AES/GCM/NoPadding"
         private const val IV_LENGTH = 12
         private const val TAG_BITS = 128
-        private const val FORMAT_VERSION = 1
+        private const val FORMAT_VERSION = 2
         private const val MAX_FEATURE_DIMENSION = 512
         private const val MAX_LEARNED_PAIRS = 31
+        private const val MAX_FACE_SAMPLES = 31
         private const val MAX_AGE_MS = 30L * 24L * 60L * 60L * 1000L
         private const val FUTURE_CLOCK_TOLERANCE_MS = 5L * 60L * 1000L
     }

@@ -1002,7 +1002,10 @@ private fun IapTestScreen(
                     val evaluation = identityEngine.evaluate(frame)
                     val faceIdentityCandidates = frame.faceObservations.map { observation ->
                         identityEngine.evaluateFaceIdentity(
-                            observation.eyes, frame.frameWidth, frame.frameHeight
+                            observation.eyes,
+                            frame.frameWidth,
+                            frame.frameHeight,
+                            observation.identityDescriptor
                         )
                     }
                     val verifiedOwnerIndex = faceIdentityCandidates.indexOfFirst {
@@ -1086,30 +1089,45 @@ private fun IapTestScreen(
                         " · Sol kalite: " + leftQuality +
                         " · Sağ kalite: " + rightQuality
 
-                    // Render a separate identity marker at each detected eye center.
-                    // The stable key combines the face track and physical eye side.
+                    // Decide once per tracked person; all eye markers for that
+                    // person receive the same fused eye+face result. If iris landmarks
+                    // are absent, keep a label at the estimated eye line.
                     val markers = frame.faceObservations.mapIndexed { index, observation ->
                         val trackId = attention.people.firstOrNull { it.faceIndex == index }?.trackId
-                        observation.eyes.map { eye ->
-                            val candidate = identityEngine.evaluateEyeIdentity(eye)
-                            val eyeTrackKey = trackId?.let { (it shl 1) or (eye.side.toLong() and 1L) }
-                            val decision = if (eyeTrackKey == null) {
-                                NativeIdentityEngine.DECISION_UNKNOWN
-                            } else {
-                                identityDecisionStabilizer.update(eyeTrackKey, candidate, frameTimestampMs)
+                        val candidate = faceIdentityCandidates.getOrNull(index)
+                            ?: NativeIdentityEngine.DECISION_UNKNOWN
+                        val decision = if (trackId == null) {
+                            NativeIdentityEngine.DECISION_UNKNOWN
+                        } else {
+                            identityDecisionStabilizer.update(trackId, candidate, frameTimestampMs)
+                        }
+                        val identityLabel = when (decision) {
+                            NativeIdentityEngine.DECISION_USER -> "USER"
+                            NativeIdentityEngine.DECISION_STRANGER -> "STRANGER"
+                            else -> "UNKNOWN"
+                        }
+                        if (observation.eyes.isNotEmpty()) {
+                            observation.eyes.map { eye ->
+                                EyeOverlayMarker(
+                                    x = eye.x,
+                                    y = eye.y,
+                                    frameWidth = frame.frameWidth,
+                                    frameHeight = frame.frameHeight,
+                                    decision = decision,
+                                    label = identityLabel
+                                )
                             }
-                            val identityLabel = when (decision) {
-                                NativeIdentityEngine.DECISION_USER -> "USER"
-                                NativeIdentityEngine.DECISION_STRANGER -> "STRANGER"
-                                else -> "UNKNOWN"
-                            }
-                            EyeOverlayMarker(
-                                x = eye.x,
-                                y = eye.y,
-                                frameWidth = frame.frameWidth,
-                                frameHeight = frame.frameHeight,
-                                decision = decision,
-                                label = identityLabel
+                        } else {
+                            listOf(
+                                EyeOverlayMarker(
+                                    x = observation.attention.centerX,
+                                    y = (observation.attention.centerY -
+                                        observation.attention.height * 0.18f).coerceIn(0f, 1f),
+                                    frameWidth = frame.frameWidth,
+                                    frameHeight = frame.frameHeight,
+                                    decision = decision,
+                                    label = identityLabel
+                                )
                             )
                         }
                     }.flatten()
