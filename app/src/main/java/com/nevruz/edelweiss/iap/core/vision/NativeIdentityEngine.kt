@@ -19,23 +19,6 @@ data class IdentityEvaluation(
 )
 
 /**
- * Evaluation result for a single face detection.
- * Each detected face gets its own evaluation: User, Stranger, or Unknown.
- */
-data class FaceEvaluation(
-    val userId: Int,           // 0 = unknown, 1 = enrolled owner, 2+ = other enrolled users
-    val decision: Int,         // DECISION_USER, DECISION_STRANGER, DECISION_UNKNOWN
-    val gazeOnScreen: Boolean, // Whether the person is looking at the screen
-    val leftEyeGazeOnScreen: Boolean,
-    val rightEyeGazeOnScreen: Boolean,
-    val leftSimilarity: Float?,   // Similarity to enrolled owner (if enrolled)
-    val rightSimilarity: Float?,  // Similarity to enrolled owner (if enrolled)
-    val state: Int              // Current power state context
-)
-
-
-
-/**
  * Keeps independent, persistent encrypted memory for the image-left and image-right eye.
  * Enrollment is explicit and uses multiple quality-qualified paired samples.
  * The current RGB descriptor is experimental, not a validated iris biometric.
@@ -180,74 +163,172 @@ class NativeIdentityEngine(
     }
 
     @Synchronized
-    fun evaluate(frame: IrisFrameResult, environmentCode: Int = 0): List<FaceEvaluation> {
-        // Early return if not initialized
-        if (stateHandle == 0L) return emptyList()
+    fun evaluate(frame: IrisFrameResult, environmentCode: Int = 0): IdentityEvaluation {
+        if (stateHandle == 0L) return IdentityEvaluation(
+            DECISION_UNKNOWN, DECISION_UNKNOWN, DECISION_UNKNOWN, STATE_IDLE, null, null, false, null
+        )
 
-        val results = mutableListOf<FaceEvaluation>()
-        val faceCount = min(frame.faceCount, MAX_FACES)
+        val left = frame.eyes.firstOrNull { it.side == 0 }
+        val right = frame.eyes.firstOrNull { it.side == 1 }
+        val leftFeature = left?.rgbFeature
+        val rightFeature = right?.rgbFeature
 
-        // Process each detected face
-        for (faceIndex in 0 until faceCount) {
-            // Get eyes for this face
-            val faceEyes = frame.eyes
+        val leftSimilarity = if (isEnrolled && leftFeature != null && leftHandle != 0L) {
+            NativeBridge.identityEngineSimilarity(leftHandle, leftFeature).takeIf { it.isFinite() && it >= -1f }
+        } else null
+        val rightSimilarity = if (isEnrolled && rightFeature != null && rightHandle != 0L) {
+            NativeBridge.identityEngineSimilarity(rightHandle, rightFeature).takeIf { it.isFinite() && it >= -1f }
+        } else null
 
-            // Determine gaze for left eye
-            val leftEye = faceEyes.firstOrNull { it.side == 0 }
-            val leftGazeOk = leftEye?.gazeOnScreen == true
-            val leftFeature = if (leftGazeOk) leftEye?.rgbFeature else null
+        val output = NativeBridge.identityEngineEvaluate(
+            stateHandle,
+            SystemClock.elapsedRealtime(),
+            frame.faceCount,
+            environmentCode,
+            left != null && leftSimilarity != null,
+            left?.x ?: 0f,
+            left?.y ?: 0f,
+            (left?.diameterPx ?: 0f) / frame.frameWidth.coerceAtLeast(1),
+            (left?.diameterPx ?: 0f) / frame.frameHeight.coerceAtLeast(1),
+            left?.qualityScore ?: 0f,
+            leftSimilarity ?: 0f,
+            right != null && rightSimilarity != null,
+            right?.x ?: 0f,
+            right?.y ?: 0f,
+            (right?.diameterPx ?: 0f) / frame.frameWidth.coerceAtLeast(1),
+            (right?.diameterPx ?: 0f) / frame.frameHeight.coerceAtLeast(1),
+            right?.qualityScore ?: 0f,
+            rightSimilarity ?: 0f
+        )
 
-            // Determine gaze for right eye
-            val rightEye = faceEyes.firstOrNull { it.side == 1 }
-            val rightGazeOk = rightEye?.gazeOnScreen == true
-            val rightFeature = if (rightGazeOk) rightEye?.rgbFeature else null
-
-            // Calculate similarity to enrolled owner
-            val leftSimilarity = if (isEnrolled && leftFeature != null && leftHandle != 0L) {
-                NativeBridge.identityEngineSimilarity(leftHandle, leftFeature)?.takeIf { it.isFinite() && it >= -1f }
-            } else null
-            val rightSimilarity = if (isEnrolled && rightFeature != null && rightHandle != 0L) {
-                NativeBridge.identityEngineSimilarity(rightHandle, rightFeature)?.takeIf { it.isFinite() && it >= -1f }
-            } else null
-
-            // Determine decision:
-            // - If gaze off-screen → Unknown
-            // - If gaze on-screen and matches enrolled owner → User (userId=1)
-            // - If gaze on-screen and doesn't match → Stranger (userId=0)
-            val gazeOnScreen = leftGazeOk && rightGazeOk
-
-            val decision: Int
-            val userId: Int
-
-            if (!gazeOnScreen) {
-                // Not looking at screen → Unknown
-                decision = DECISION_UNKNOWN
-                userId = 0
-            } else if (isEnrolled && leftSimilarity != null && rightSimilarity != null &&
-                       leftSimilarity >= 0.6f && rightSimilarity >= 0.6f) {
-                // Matches enrolled owner → User
-                decision = DECISION_USER
-                userId = 1
+        val decision = output.getOrNull(0) ?: DECISION_UNKNOWN
+        var learned = false
+        var learningElapsedMs: Long? = null
+        // Learning is restricted to paired USER decisions in the home context.
+        // A predicted STRANGER/UNKNOWN sample is never added to the user profile.
+        if (decision == DECISION_USER && environmentCode == 0 &&
+            leftFeature != null && rightFeature != null &&
+            left != null && right != null &&
+            left.qualityScore >= LEARNING_QUALITY_MIN &&
+            right.qualityScore >= LEARNING_QUALITY_MIN
+        ) {
+            val now = SystemClock.elapsedRealtime()
+            val learnedLeft = NativeBridge.identityEngineLearn(
+                leftHandle, now, leftFeature, left.qualityScore, environmentCode
+            )
+            val learnedRight = NativeBridge.identityEngineLearn(
+                rightHandle, now, rightFeature, right.qualityScore, environmentCode
+            )
+            if (learnedLeft && learnedRight) {
+                val pair = StoredLearningPair(
+                    runtimeTimestampMs = now,
+                    createdAtEpochMs = System.currentTimeMillis(),
+                    left = leftFeature.copyOf(),
+                    right = rightFeature.copyOf()
+                )
+                val previousPairs = learnedPairs.toList()
+                learnedPairs += pair
+                val exceededCapacity = learnedPairs.size > MAX_LEARNED_PAIRS
+                while (learnedPairs.size > MAX_LEARNED_PAIRS) learnedPairs.removeAt(0)
+                val rebuilt = !exceededCapacity || rebuildEyeMemories()
+                val saved = rebuilt && runCatching { persistMemory() }.isSuccess
+                if (saved) {
+                    learned = true
+                    learningElapsedMs = now
+                } else {
+                    learnedPairs.clear()
+                    learnedPairs.addAll(previousPairs)
+                    rebuildEyeMemories()
+                }
             } else {
-                // Doesn't match → Stranger
-                decision = DECISION_STRANGER
-                userId = 0
+                // Never leave a one-sided sample behind if the paired update failed.
+                if (learnedLeft) NativeBridge.identityEngineRemoveLearned(leftHandle, now)
+                if (learnedRight) NativeBridge.identityEngineRemoveLearned(rightHandle, now)
             }
-
-            results.add(FaceEvaluation(
-                userId = userId,
-                decision = decision,
-                gazeOnScreen = gazeOnScreen,
-                leftEyeGazeOnScreen = leftGazeOk,
-                rightEyeGazeOnScreen = rightGazeOk,
-                leftSimilarity = leftSimilarity,
-                rightSimilarity = rightSimilarity,
-                state = environmentCode
-            ))
         }
 
-        return results
+        val leftDecision = output.getOrNull(1) ?: DECISION_UNKNOWN
+        val rightDecision = output.getOrNull(2) ?: DECISION_UNKNOWN
+        val nowForTracking = SystemClock.elapsedRealtime()
+        val directlyVerifiedUser = decision == DECISION_USER &&
+            leftDecision == DECISION_USER && rightDecision == DECISION_USER
+
+        if (directlyVerifiedUser) {
+            lastVerifiedFaceGeometry = frame.faceSupport
+            lastVerifiedFaceAtMs = nowForTracking
+            lastVerifiedEyeFeatures = frame.eyes.mapNotNull { eye ->
+                eye.rgbFeature?.let { eye.side to it.copyOf() }
+            }.toMap()
+            lastVerifiedEyePositions = frame.eyes.associate { it.side to (it.x to it.y) }
+            lastVerifiedEyeDiameters = frame.eyes.associate { it.side to
+                (it.diameterPx / frame.frameWidth.coerceAtLeast(1)) }
+            lastVerifiedFrameAtMs = nowForTracking
+        }
+
+        if (frame.faceCount != 1) {
+            lastVerifiedFaceGeometry = null
+            lastVerifiedFaceAtMs = 0L
+            lastVerifiedEyeFeatures = emptyMap()
+            lastVerifiedEyePositions = emptyMap()
+            lastVerifiedEyeDiameters = emptyMap()
+            lastVerifiedFrameAtMs = 0L
+        }
+
+        val withinFaceWindow = nowForTracking - lastVerifiedFaceAtMs in 0L..FACE_CONTINUITY_WINDOW_MS
+        val noPairedEyeVerification = left == null || right == null
+        val faceContinuity = frame.faceCount == 1 && !directlyVerifiedUser && noPairedEyeVerification &&
+            withinFaceWindow && frame.faceSupport != null &&
+            lastVerifiedFaceGeometry?.resembles(frame.faceSupport) == true
+        val faceGeometryChanged = frame.faceCount == 1 && !directlyVerifiedUser && noPairedEyeVerification &&
+            withinFaceWindow && frame.faceSupport != null &&
+            lastVerifiedFaceGeometry?.resembles(frame.faceSupport) == false
+
+        // Compare the current frame with the last directly verified USER frame.
+        // A single visible eye is enough for continuity, but requires a strong
+        // descriptor match and stable normalized position/size within a short window.
+        val withinFrameWindow = lastVerifiedFrameAtMs != 0L &&
+            nowForTracking - lastVerifiedFrameAtMs in 0L..FRAME_CONTINUITY_WINDOW_MS
+        val frameContinuity = frame.faceCount == 1 && !directlyVerifiedUser && decision == DECISION_UNKNOWN &&
+            withinFrameWindow && frame.eyes.any { eye ->
+                val previous = lastVerifiedEyeFeatures[eye.side]
+                val previousPosition = lastVerifiedEyePositions[eye.side]
+                val previousDiameter = lastVerifiedEyeDiameters[eye.side]
+                val currentFeature = eye.rgbFeature
+                if (previous == null || previousPosition == null ||
+                    previousDiameter == null || currentFeature == null
+                ) {
+                    false
+                } else {
+                    val featureSimilarity = cosineSimilarity(previous, currentFeature) ?: -1f
+                    val positionDelta = kotlin.math.hypot(
+                        eye.x - previousPosition.first,
+                        eye.y - previousPosition.second
+                    )
+                    val diameter = eye.diameterPx / frame.frameWidth.coerceAtLeast(1)
+                    featureSimilarity >= FRAME_CONTINUITY_MIN_SIMILARITY &&
+                        positionDelta <= FRAME_CONTINUITY_MAX_POSITION_DELTA &&
+                        kotlin.math.abs(diameter - previousDiameter) <= FRAME_CONTINUITY_MAX_DIAMETER_DELTA
+                }
+            }
+        val continuityAssisted = frameContinuity || faceContinuity
+        val effectiveDecision = if (continuityAssisted) DECISION_USER else decision
+
+        return IdentityEvaluation(
+            decision = effectiveDecision,
+            leftDecision = leftDecision,
+            rightDecision = rightDecision,
+            state = output.getOrNull(3) ?: STATE_IDLE,
+            leftSimilarity = leftSimilarity,
+            rightSimilarity = rightSimilarity,
+            learned = learned,
+            learningElapsedMs = learningElapsedMs,
+            faceContinuity = faceContinuity,
+            faceGeometryChanged = faceGeometryChanged,
+            frameContinuity = frameContinuity,
+            continuityAssisted = continuityAssisted
+        )
     }
+
     @Synchronized
     fun undoLearning(elapsedMs: Long): Boolean {
         if (elapsedMs <= 0L || leftHandle == 0L || rightHandle == 0L) return false
