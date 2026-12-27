@@ -69,7 +69,7 @@ import java.util.Locale
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 
-private enum class IapPage { HOME, TEST, IRIS_ID, ABOUT, PRIVACY, SETTINGS, THEMES, LOG }
+private enum class IapPage { ONBOARDING, HOME, TEST, IRIS_ID, ABOUT, PRIVACY, SETTINGS, THEMES, LOG }
 
 private data class IapPalette(
     val background: Color,
@@ -127,7 +127,7 @@ class MainActivity : ComponentActivity() {
             }
             val decisionLog = remember { DecisionLogRepository(this@MainActivity) }
             var logRevision by remember { mutableIntStateOf(0) }
-            var page by remember { mutableStateOf(if (identityEngine.isEnrolled) IapPage.HOME else IapPage.TEST) }
+            var page by remember { mutableStateOf(if (identityEngine.isEnrolled) IapPage.HOME else IapPage.ONBOARDING) }
             var selectedNavigationIndex by remember { mutableIntStateOf(if (identityEngine.isEnrolled) 0 else 1) }
             var enrolled by remember { mutableStateOf(identityEngine.isEnrolled) }
             var privacyEnabled by remember { mutableStateOf(true) }
@@ -176,6 +176,20 @@ class MainActivity : ComponentActivity() {
                         onOpenCamera = { selectedNavigationIndex = 1; page = IapPage.TEST },
                         onOpenIrisId = { selectedNavigationIndex = 2; page = IapPage.IRIS_ID },
                         onOpenAbout = { selectedNavigationIndex = 3; page = IapPage.ABOUT }
+                    )
+                    IapPage.ONBOARDING -> IapTestScreen(
+                        identityEngine = identityEngine,
+                        logRepository = decisionLog,
+                        onLogChanged = { logRevision++ },
+                        onBack = {},
+                        onSettings = {},
+                        onEnrollmentChanged = { enrolled = it },
+                        enrollmentOnly = true,
+                        onEnrollmentCompleted = {
+                            enrolled = true
+                            selectedNavigationIndex = 0
+                            page = IapPage.HOME
+                        }
                     )
                     IapPage.TEST -> IapNavigationShell(
                         selectedIndex = selectedNavigationIndex,
@@ -837,7 +851,9 @@ private fun IapTestScreen(
     onLogChanged: () -> Unit,
     onBack: () -> Unit,
     onSettings: () -> Unit,
-    onEnrollmentChanged: (Boolean) -> Unit
+    onEnrollmentChanged: (Boolean) -> Unit,
+    enrollmentOnly: Boolean = false,
+    onEnrollmentCompleted: () -> Unit = {}
 ) {
     val palette = LocalIapPalette.current
     val context = androidx.compose.ui.platform.LocalContext.current
@@ -1132,7 +1148,7 @@ private fun IapTestScreen(
                     modifier = Modifier.padding(28.dp)
                 ) {
                     Text(
-                        "Göz analizi için ön kamera izni gerekiyor.",
+                        if (enrollmentOnly) "Iris ID kurulumu için ön kamera izni gerekiyor." else "Göz analizi için ön kamera izni gerekiyor.",
                         color = palette.text,
                         style = MaterialTheme.typography.titleMedium
                     )
@@ -1143,25 +1159,27 @@ private fun IapTestScreen(
             }
         }
 
-        // Üst durum göstergesi: kamera görüntüsünü kapatmadan küçük bir HUD olarak kalır.
+        // First-run setup keeps the camera visible with a compact identity header.
         Row(
             Modifier.align(Alignment.TopCenter).fillMaxWidth()
                 .padding(horizontal = 16.dp, vertical = 12.dp)
                 .clip(RoundedCornerShape(18.dp))
                 .background(Color(0xCC111820))
                 .border(1.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(18.dp))
-                .padding(start = 14.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
+                .padding(horizontal = 14.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
-                    if (cameraGranted) "IAP · ÇOKLU KİŞİ ANALİZİ" else "IAP · KAMERA BEKLENİYOR",
+                    if (enrollmentOnly) "IRIS ID · İLK KURULUM"
+                    else if (cameraGranted) "IAP · ÇOKLU KİŞİ ANALİZİ" else "IAP · KAMERA BEKLENİYOR",
                     color = Color.White,
                     style = MaterialTheme.typography.labelLarge
                 )
                 Text(
-                    if (cameraGranted) attentionStatus else "UNKNOWN · kamera başlatılmadı",
-                    color = when {
+                    if (enrollmentOnly) "Bu cihazın sahibini tanımla"
+                    else if (cameraGranted) attentionStatus else "UNKNOWN · kamera başlatılmadı",
+                    color = if (enrollmentOnly) Color(0xFF9EDFF5) else when {
                         identityStatus.startsWith("USER") -> Color(0xFF8CE6A8)
                         identityStatus.startsWith("STRANGER") -> Color(0xFFFF9A90)
                         else -> Color(0xFFFFD58A)
@@ -1170,12 +1188,20 @@ private fun IapTestScreen(
                     maxLines = 1
                 )
             }
-            IconButton(onClick = onSettings) {
-                Icon(Icons.Rounded.Settings, contentDescription = "Ayarlar", tint = Color.White)
+            if (enrollmentOnly) {
+                Text(
+                    "${enrollmentProgress.coerceAtMost(10)}/10",
+                    color = Color.White,
+                    style = MaterialTheme.typography.labelLarge
+                )
+            } else {
+                IconButton(onClick = onSettings) {
+                    Icon(Icons.Rounded.Settings, contentDescription = "Ayarlar", tint = Color.White)
+                }
             }
         }
 
-        if (calibrationTargetIndex in calibrationTargets.indices) {
+        if (!enrollmentOnly && calibrationTargetIndex in calibrationTargets.indices) {
             val target = calibrationTargets[calibrationTargetIndex]
             Box(
                 Modifier.offset(
@@ -1186,6 +1212,7 @@ private fun IapTestScreen(
             )
         }
 
+        if (!enrollmentOnly) {
         // Her iris noktasının hemen üzerinde kendi USER / STRANGER / UNKNOWN etiketi.
         eyeMarkers.forEach { marker ->
             val imageAspect = marker.frameWidth.toFloat() /
@@ -1229,6 +1256,8 @@ private fun IapTestScreen(
             }
         }
 
+        }
+
         cameraError?.let {
             Text(
                 it,
@@ -1240,6 +1269,108 @@ private fun IapTestScreen(
             )
         }
 
+        if (enrollmentOnly) {
+            Column(
+                Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 18.dp)
+                    .clip(RoundedCornerShape(24.dp))
+                    .background(Color(0xE6111820))
+                    .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(24.dp))
+                    .padding(horizontal = 20.dp, vertical = 18.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text(
+                    "Iris ID'ni oluştur",
+                    color = Color.White,
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Text(
+                    if (!cameraGranted) "Başlamak için ön kamera izni ver."
+                    else if (enrollmentProgress >= 10) "Kayıt hazır. Devam etmek için tamamla."
+                    else "Telefonu göz hizasında tut ve kameraya bak. Başını hafifçe sağa ve sola çevir.",
+                    color = Color.White.copy(alpha = 0.78f),
+                    style = MaterialTheme.typography.bodySmall
+                )
+                Box(
+                    Modifier.fillMaxWidth().height(7.dp)
+                        .clip(RoundedCornerShape(50))
+                        .background(Color.White.copy(alpha = 0.16f))
+                ) {
+                    Box(
+                        Modifier.fillMaxWidth((enrollmentProgress / 10f).coerceIn(0f, 1f))
+                            .fillMaxHeight()
+                            .background(Color(0xFF7DD9FF))
+                    )
+                }
+                Text(
+                    "${enrollmentProgress.coerceAtMost(10)} / 10 göz örneği",
+                    color = Color(0xFF9EDFF5),
+                    style = MaterialTheme.typography.labelMedium
+                )
+                if (cameraGranted) {
+                    Button(
+                        enabled = enrollmentProgress >= 10 && !isImportingImages,
+                        onClick = {
+                            if (identityEngine.finishEnrollment()) {
+                                enrolled = true
+                                isCollecting = false
+                                enrollmentProgress = 0
+                                onEnrollmentChanged(true)
+                                identityStatus = "USER · Iris ID profili kaydedildi"
+                                onEnrollmentCompleted()
+                            } else {
+                                identityStatus = "UNKNOWN · kayıt örnekleri henüz yeterli değil"
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth().height(50.dp),
+                        shape = RoundedCornerShape(16.dp)
+                    ) {
+                        Text("Kaydı tamamla")
+                    }
+                    TextButton(
+                        enabled = !isImportingImages,
+                        onClick = {
+                            imagePickerLauncher.launch(
+                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                            )
+                        }
+                    ) {
+                        Text(
+                            if (isImportingImages) "Fotoğraflar işleniyor…" else "Farklı açılardan fotoğraf ekle",
+                            color = Color(0xFF9EDFF5)
+                        )
+                    }
+                    Text(
+                        imageImportStatus,
+                        color = Color.White.copy(alpha = 0.62f),
+                        style = MaterialTheme.typography.labelSmall,
+                        maxLines = 2
+                    )
+                } else {
+                    Button(
+                        onClick = { permissionLauncher.launch(Manifest.permission.CAMERA) },
+                        modifier = Modifier.fillMaxWidth().height(50.dp),
+                        shape = RoundedCornerShape(16.dp)
+                    ) {
+                        Text("Kamera izni ver")
+                    }
+                }
+                Text(
+                    "Göz verileri cihazında işlenir. Fotoğraflar uygulamada saklanmaz veya sunucuya gönderilmez.",
+                    color = Color.White.copy(alpha = 0.56f),
+                    style = MaterialTheme.typography.labelSmall
+                )
+                if (cameraError != null) {
+                    Text(
+                        cameraError.orEmpty(),
+                        color = Color(0xFFFFAAA3),
+                        style = MaterialTheme.typography.labelSmall
+                    )
+                }
+            }
+        } else {
         // Alt kontrol kartı kompakt tutulur; kamera arka planda tam ekran kalır.
         Column(
             Modifier.align(Alignment.BottomCenter).fillMaxWidth()
@@ -1428,6 +1559,7 @@ private fun IapTestScreen(
                         maxLines = 2
                     )
                 }
+        }
         }
     }
 }
