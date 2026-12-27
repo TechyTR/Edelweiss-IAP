@@ -127,9 +127,23 @@ class MainActivity : ComponentActivity() {
             }
             val decisionLog = remember { DecisionLogRepository(this@MainActivity) }
             var logRevision by remember { mutableIntStateOf(0) }
-            var page by remember { mutableStateOf(if (identityEngine.isEnrolled) IapPage.HOME else IapPage.ONBOARDING) }
-            var selectedNavigationIndex by remember { mutableIntStateOf(if (identityEngine.isEnrolled) 0 else 1) }
+            val initialPage = when {
+                !identityEngine.isEnrolled -> IapPage.ONBOARDING
+                !identityEngine.hasFaceIdentityProfile -> IapPage.IRIS_ID
+                else -> IapPage.HOME
+            }
+            var page by remember { mutableStateOf(initialPage) }
+            var selectedNavigationIndex by remember {
+                mutableIntStateOf(
+                    when (initialPage) {
+                        IapPage.ONBOARDING -> 1
+                        IapPage.IRIS_ID -> 2
+                        else -> 0
+                    }
+                )
+            }
             var enrolled by remember { mutableStateOf(identityEngine.isEnrolled) }
+            var identityResetError by remember { mutableStateOf<String?>(null) }
             var privacyEnabled by remember { mutableStateOf(true) }
             var visualTheme by remember {
                 mutableStateOf(
@@ -238,17 +252,40 @@ class MainActivity : ComponentActivity() {
                             onBack = { selectedNavigationIndex = 0; page = IapPage.HOME }
                         ) {
                         Text(
-                            if (enrolled) "Bu oturumda iki göz için ayrı Iris ID profilleri kaydedildi."
-                            else "Henüz Iris ID kaydı yok.",
+                            when {
+                                enrolled && identityEngine.hasFaceIdentityProfile ->
+                                    "Yüz ve göz verilerinden oluşan kişi profili bu cihazda kayıtlı."
+                                enrolled ->
+                                    "Eski Iris ID kaydında yüz profili bulunmuyor. Yeni kişi bazlı karşılaştırma için yeniden kayıt gerekiyor."
+                                else -> "Henüz Iris ID kaydı yok."
+                            },
                             color = palette.text,
                             style = MaterialTheme.typography.titleMedium
                         )
+                        if (identityResetError != null) {
+                            Text(identityResetError.orEmpty(), color = Color(0xFFFFAAA3))
+                        }
                         Text(
                             "Kayıt ve eşleşme şu anda deneysel RGB görsel tanımlayıcıyla çalışır. " +
                                 "Bu sürüm doğrulanmış iris biyometrisi veya güvenlik kimlik doğrulaması değildir.",
                             color = palette.muted
                         )
-                        ActionButton("Test ekranında Iris ID kaydet") { page = IapPage.TEST }
+                        if (enrolled && !identityEngine.hasFaceIdentityProfile) {
+                            ActionButton("Yüz + göz profilini yeniden oluştur") {
+                                identityResetError = null
+                                if (identityEngine.clearPersistentIdentity()) {
+                                    enrolled = false
+                                    selectedNavigationIndex = 1
+                                    page = IapPage.ONBOARDING
+                                } else {
+                                    identityResetError = "Eski profil temizlenemedi. Uygulama verilerini kontrol et."
+                                }
+                            }
+                        } else {
+                            ActionButton("Test ekranında Iris ID kaydet") {
+                                page = IapPage.TEST
+                            }
+                        }
                         }
                     }
                     IapPage.ABOUT -> IapNavigationShell(
@@ -1434,7 +1471,11 @@ private fun IapTestScreen(
                     }
                 } else {
                     Text(
-                        "Iris ID etkin · iki göz ayrı ayrı izleniyor",
+                        if (identityEngine.hasFaceIdentityProfile) {
+                            "Kişi bazlı yüz + göz karşılaştırması etkin"
+                        } else {
+                            "Eski profil · yüz verisi yok · yeniden kayıt gerekli"
+                        },
                         color = Color.White,
                         style = MaterialTheme.typography.labelMedium
                     )
