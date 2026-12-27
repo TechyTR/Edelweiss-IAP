@@ -329,10 +329,7 @@ fun IrisAppScreen(
                     )
                     IrisTab.CAMERA -> IrisCameraContent(
                         colors = colors,
-                        statusText = if (irisTrackingEnabled)
-                            "Durum Raporu: İris algılama aktif • Kalite: Yüksek"
-                        else
-                            "Durum Raporu: Beklemede (İris takibi kapalı)",
+                        statusText = "Canlı kamera önizlemesi · analiz durumu Test ekranında gösterilir",
                         cameraPreviewContent = cameraPreviewContent
                     )
                     IrisTab.IRIS_ID, IrisTab.ABOUT -> Unit
