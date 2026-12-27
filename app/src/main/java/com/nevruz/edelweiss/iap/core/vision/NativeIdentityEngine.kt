@@ -176,6 +176,22 @@ class NativeIdentityEngine(
         enrollmentSampleCount = 0
     }
 
+    /** Scores one physical eye against its matching enrolled eye template. */
+    @Synchronized
+    fun evaluateEyeIdentity(eye: IrisEyePoint): Int {
+        if (!isEnrolled || !IrisCaptureQualityEvaluator.isEyeUsable(eye)) return DECISION_UNKNOWN
+        val feature = eye.rgbFeature ?: return DECISION_UNKNOWN
+        val handle = if (eye.side == 0) leftHandle else rightHandle
+        if (handle == 0L || feature.isEmpty()) return DECISION_UNKNOWN
+        val similarity = NativeBridge.identityEngineSimilarity(handle, feature)
+        if (!similarity.isFinite() || similarity < -1f) return DECISION_UNKNOWN
+        return when {
+            similarity >= SINGLE_EYE_OWNER_THRESHOLD -> DECISION_USER
+            similarity <= SINGLE_EYE_STRANGER_THRESHOLD -> DECISION_STRANGER
+            else -> DECISION_UNKNOWN
+        }
+    }
+
     /**
      * Compares one tracked face's own eye descriptors with the enrolled owner
      * profile. Both eyes must agree: strong paired match => USER; clearly low
@@ -520,6 +536,8 @@ class NativeIdentityEngine(
         const val DECISION_STRANGER = 2
 
         private const val STATE_IDLE = 0
+        private const val SINGLE_EYE_OWNER_THRESHOLD = 0.80f
+        private const val SINGLE_EYE_STRANGER_THRESHOLD = 0.48f
         private const val MULTI_FACE_OWNER_THRESHOLD = 0.72f
         // Conservative lower bound aligned with the native home policy. A
         // STRANGER candidate still needs temporal confirmation per tracked face.

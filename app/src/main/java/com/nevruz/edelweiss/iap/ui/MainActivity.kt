@@ -1000,14 +1000,6 @@ private fun IapTestScreen(
                         sensorSnapshot = sensorFusion.snapshot(),
                         calibrationProfile = gazeCalibrationProfile
                     )
-                    val faceIdentityDecisions = frame.faceObservations.mapIndexed { index, _ ->
-                        val trackId = attention.people.firstOrNull { it.faceIndex == index }?.trackId
-                        val candidate = faceIdentityCandidates.getOrElse(index) {
-                            NativeIdentityEngine.DECISION_UNKNOWN
-                        }
-                        if (trackId == null) NativeIdentityEngine.DECISION_UNKNOWN
-                        else identityDecisionStabilizer.update(trackId, candidate, frameTimestampMs)
-                    }
                     val sideGazeCount = attention.people.count {
                         it.state == com.nevruz.edelweiss.iap.core.vision.AttentionState.LOOKING &&
                             it.gazeMode == com.nevruz.edelweiss.iap.core.vision.GazeMode.SIDE
@@ -1078,34 +1070,33 @@ private fun IapTestScreen(
                         " · Sol kalite: " + leftQuality +
                         " · Sağ kalite: " + rightQuality
 
-                    // Each marker is built from the same face-indexed record used
-                    // by attention tracking; no first-face eye data is reused.
+                    // Render a separate identity marker at each detected eye center.
+                    // The stable key combines the face track and physical eye side.
                     val markers = frame.faceObservations.mapIndexed { index, observation ->
-                        val tracked = attention.people.firstOrNull { it.faceIndex == index }
-                        val decision = faceIdentityDecisions.getOrElse(index) {
-                            NativeIdentityEngine.DECISION_UNKNOWN
+                        val trackId = attention.people.firstOrNull { it.faceIndex == index }?.trackId
+                        observation.eyes.map { eye ->
+                            val candidate = identityEngine.evaluateEyeIdentity(eye)
+                            val eyeTrackKey = trackId?.let { (it shl 1) or (eye.side.toLong() and 1L) }
+                            val decision = if (eyeTrackKey == null) {
+                                NativeIdentityEngine.DECISION_UNKNOWN
+                            } else {
+                                identityDecisionStabilizer.update(eyeTrackKey, candidate, frameTimestampMs)
+                            }
+                            val identityLabel = when (decision) {
+                                NativeIdentityEngine.DECISION_USER -> "USER"
+                                NativeIdentityEngine.DECISION_STRANGER -> "STRANGER"
+                                else -> "UNKNOWN"
+                            }
+                            EyeOverlayMarker(
+                                x = eye.x,
+                                y = eye.y,
+                                frameWidth = frame.frameWidth,
+                                frameHeight = frame.frameHeight,
+                                decision = decision,
+                                label = identityLabel
+                            )
                         }
-                        val gazeLabel = when (tracked?.state) {
-                            com.nevruz.edelweiss.iap.core.vision.AttentionState.LOOKING -> "LOOKING"
-                            com.nevruz.edelweiss.iap.core.vision.AttentionState.NOT_LOOKING -> "NOT LOOKING"
-                            else -> "GAZE UNKNOWN"
-                        }
-                        val identityLabel = when (decision) {
-                            NativeIdentityEngine.DECISION_USER -> "USER"
-                            NativeIdentityEngine.DECISION_STRANGER -> "STRANGER"
-                            else -> "UNKNOWN"
-                        }
-                        EyeOverlayMarker(
-                            x = observation.attention.centerX,
-                            y = observation.attention.centerY,
-                            frameWidth = frame.frameWidth,
-                            frameHeight = frame.frameHeight,
-                            decision = decision,
-                            // The eye overlay must show only the identity state:
-                            // USER, STRANGER or UNKNOWN. Gaze stays in the HUD.
-                            label = identityLabel
-                        )
-                    }
+                    }.flatten()
 
                     activity.runOnUiThread {
                         enrollmentProgress = count
