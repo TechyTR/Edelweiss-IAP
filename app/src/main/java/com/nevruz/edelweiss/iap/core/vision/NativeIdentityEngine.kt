@@ -1,6 +1,7 @@
 package com.nevruz.edelweiss.iap.core.vision
 
 import android.os.SystemClock
+import kotlin.math.abs
 import kotlin.math.sqrt
 
 data class IdentityEvaluation(
@@ -221,13 +222,15 @@ class NativeIdentityEngine(
         eyes: List<IrisEyePoint>,
         frameWidth: Int,
         frameHeight: Int,
-        faceDescriptor: FloatArray? = null
+        faceDescriptor: FloatArray? = null,
+        headYawProxy: Float = 0f
     ): Int {
         if (!isEnrolled || frameWidth <= 0 || frameHeight <= 0 || faceSamples.isEmpty()) {
             return DECISION_UNKNOWN
         }
 
-        val faceDecision = evaluateFaceShape(faceDescriptor)
+        val poseReliable = isFaceShapePoseReliable(headYawProxy)
+        val faceDecision = if (poseReliable) evaluateFaceShape(faceDescriptor) else DECISION_UNKNOWN
         val left = eyes.firstOrNull { it.side == 0 }
         val right = eyes.firstOrNull { it.side == 1 }
         val hasReliableEyePair = left != null && right != null &&
@@ -235,25 +238,26 @@ class NativeIdentityEngine(
             IrisCaptureQualityEvaluator.isEyeUsable(right) &&
             left.rgbFeature != null && right.rgbFeature != null
 
-        // Facial geometry is a fallback rejection signal, not sufficient proof
-        // that a person is the enrolled owner. Similar-looking relatives can share
-        // broad landmark geometry; without a usable paired-eye comparison, never
-        // promote a face-only match to USER.
-        if (!hasReliableEyePair) return faceOnlyDecision(faceDecision)
+        // A yawed face changes the apparent landmark geometry. Never treat that
+        // pose-induced mismatch as proof of a different person.
+        if (!hasReliableEyePair) {
+            return if (poseReliable) faceOnlyDecision(faceDecision) else DECISION_UNKNOWN
+        }
 
         val leftSimilarity = NativeBridge.identityEngineSimilarity(leftHandle, left!!.rgbFeature!!)
         val rightSimilarity = NativeBridge.identityEngineSimilarity(rightHandle, right!!.rgbFeature!!)
-        if (!leftSimilarity.isFinite() || !rightSimilarity.isFinite()) return faceDecision
+        if (!leftSimilarity.isFinite() || !rightSimilarity.isFinite()) {
+            return if (poseReliable) faceDecision else DECISION_UNKNOWN
+        }
 
         val pairedEyeMatch = leftSimilarity >= PAIRED_EYE_OWNER_THRESHOLD &&
             rightSimilarity >= PAIRED_EYE_OWNER_THRESHOLD
 
-        return when {
-            faceDecision == DECISION_USER && pairedEyeMatch -> DECISION_USER
-            faceDecision == DECISION_STRANGER && !pairedEyeMatch -> DECISION_STRANGER
-            else -> DECISION_UNKNOWN
-        }
+        return poseAwareIdentityDecision(faceDecision, pairedEyeMatch, headYawProxy)
     }
+
+    private fun isFaceShapePoseReliable(headYawProxy: Float): Boolean =
+        headYawProxy.isFinite() && abs(headYawProxy) < MAX_RELIABLE_FACE_YAW_PROXY
 
     private fun evaluateFaceShape(descriptor: FloatArray?): Int {
         if (descriptor == null || descriptor.isEmpty() || faceSamples.isEmpty()) {
@@ -313,7 +317,11 @@ class NativeIdentityEngine(
             val person = frame.faceObservations.singleOrNull()
             decision = person?.let {
                 evaluateFaceIdentity(
-                    it.eyes, frame.frameWidth, frame.frameHeight, it.identityDescriptor
+                    it.eyes,
+                    frame.frameWidth,
+                    frame.frameHeight,
+                    it.identityDescriptor,
+                    it.attention.headYawProxy
                 )
             } ?: DECISION_UNKNOWN
         }
@@ -593,6 +601,28 @@ class NativeIdentityEngine(
         internal fun faceOnlyDecision(faceDecision: Int): Int =
             if (faceDecision == DECISION_STRANGER) DECISION_STRANGER else DECISION_UNKNOWN
 
+        /**
+         * Head yaw makes the 2D landmark shape descriptor unreliable. In that
+         * region only a strong, paired-eye match may confirm USER; a face-shape
+         * mismatch must remain UNKNOWN rather than becoming STRANGER.
+         */
+        internal fun poseAwareIdentityDecision(
+            faceDecision: Int,
+            pairedEyeMatch: Boolean,
+            headYawProxy: Float
+        ): Int {
+            if (!headYawProxy.isFinite()) return DECISION_UNKNOWN
+            if (abs(headYawProxy) >= MAX_RELIABLE_FACE_YAW_PROXY) {
+                return if (pairedEyeMatch) DECISION_USER else DECISION_UNKNOWN
+            }
+            return when {
+                faceDecision == DECISION_USER && pairedEyeMatch -> DECISION_USER
+                faceDecision == DECISION_STRANGER && !pairedEyeMatch -> DECISION_STRANGER
+                else -> DECISION_UNKNOWN
+            }
+        }
+
+        private const val MAX_RELIABLE_FACE_YAW_PROXY = 0.12f
         private const val STATE_IDLE = 0
         private const val SINGLE_EYE_OWNER_THRESHOLD = 0.80f
         private const val SINGLE_EYE_STRANGER_THRESHOLD = 0.48f
