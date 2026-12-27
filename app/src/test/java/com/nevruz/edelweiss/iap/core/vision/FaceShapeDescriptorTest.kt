@@ -85,4 +85,52 @@ class FaceShapeDescriptorTest {
         )
     }
 
+    @Test
+    fun yawInducedFaceMismatchDoesNotBecomeStranger() {
+        assertEquals(
+            NativeIdentityEngine.DECISION_UNKNOWN,
+            NativeIdentityEngine.poseAwareIdentityDecision(
+                NativeIdentityEngine.DECISION_STRANGER,
+                pairedEyeMatch = false,
+                headYawProxy = 0.20f
+            )
+        )
+    }
+
+    @Test
+    fun strongPairedEyeMatchCanConfirmUserDuringYaw() {
+        assertEquals(
+            NativeIdentityEngine.DECISION_USER,
+            NativeIdentityEngine.poseAwareIdentityDecision(
+                NativeIdentityEngine.DECISION_STRANGER,
+                pairedEyeMatch = true,
+                headYawProxy = -0.20f
+            )
+        )
+    }
+
+    @Test
+    fun frontalFaceMismatchStillRejectsWhenEyesDoNotMatch() {
+        assertEquals(
+            NativeIdentityEngine.DECISION_STRANGER,
+            NativeIdentityEngine.poseAwareIdentityDecision(
+                NativeIdentityEngine.DECISION_STRANGER,
+                pairedEyeMatch = false,
+                headYawProxy = 0.03f
+            )
+        )
+    }
+
+    @Test
+    fun invalidHeadPoseRemainsUnknown() {
+        assertEquals(
+            NativeIdentityEngine.DECISION_UNKNOWN,
+            NativeIdentityEngine.poseAwareIdentityDecision(
+                NativeIdentityEngine.DECISION_USER,
+                pairedEyeMatch = true,
+                headYawProxy = Float.NaN
+            )
+        )
+    }
+
 }
