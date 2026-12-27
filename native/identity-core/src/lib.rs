@@ -333,9 +333,7 @@ impl PrototypeIrisEngine {
         // is visible (peripheral glance). Any visible eye that does not match
         // the enrolled owner and is directed at the screen is a stranger
         // candidate. (Gaze gating happens before the eye is passed in.)
-        // A person is classified only when both eye observations independently
-        // disagree with the enrolled owner. A single visible eye remains UNKNOWN.
-        let stranger_candidate = left_stranger && right_stranger;
+        let stranger_candidate = left_stranger || right_stranger;
 
         // A low score from one frame is not enough to raise a stranger alert.
         // Require three consecutive candidate frames within a short window.
@@ -355,16 +353,15 @@ impl PrototypeIrisEngine {
         }
         let confirmed_stranger = self.stranger_confirmations >= 3;
         let single_eye_stranger = false;
-        // USER requires both corresponding eye descriptors to match the
-        // enrolled owner; a partial view remains UNKNOWN.
+        // USER when every visible eye matches the enrolled owner and none is a
+        // stranger. A single visible owner eye is enough (partial view).
         let has_left = input.left_eye.is_some();
         let has_right = input.right_eye.is_some();
         let left_user = matches!(left_eval.map(|e| e.decision), Some(MatchDecision::User));
         let right_user = matches!(right_eval.map(|e| e.decision), Some(MatchDecision::User));
-        let all_present_user = has_left
-            && has_right
-            && left_user
-            && right_user
+        let all_present_user = (has_left || has_right)
+            && (!has_left || left_user)
+            && (!has_right || right_user)
             && !left_stranger
             && !right_stranger;
 
