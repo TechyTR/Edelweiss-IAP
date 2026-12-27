@@ -235,7 +235,11 @@ class NativeIdentityEngine(
             IrisCaptureQualityEvaluator.isEyeUsable(right) &&
             left.rgbFeature != null && right.rgbFeature != null
 
-        if (!hasReliableEyePair) return faceDecision
+        // Facial geometry is a fallback rejection signal, not sufficient proof
+        // that a person is the enrolled owner. Similar-looking relatives can share
+        // broad landmark geometry; without a usable paired-eye comparison, never
+        // promote a face-only match to USER.
+        if (!hasReliableEyePair) return faceOnlyDecision(faceDecision)
 
         val leftSimilarity = NativeBridge.identityEngineSimilarity(leftHandle, left!!.rgbFeature!!)
         val rightSimilarity = NativeBridge.identityEngineSimilarity(rightHandle, right!!.rgbFeature!!)
@@ -585,6 +589,9 @@ class NativeIdentityEngine(
         const val DECISION_UNKNOWN = 0
         const val DECISION_USER = 1
         const val DECISION_STRANGER = 2
+
+        internal fun faceOnlyDecision(faceDecision: Int): Int =
+            if (faceDecision == DECISION_STRANGER) DECISION_STRANGER else DECISION_UNKNOWN
 
         private const val STATE_IDLE = 0
         private const val SINGLE_EYE_OWNER_THRESHOLD = 0.80f
