@@ -61,4 +61,28 @@ class FaceShapeDescriptorTest {
     fun missingRequiredLandmarksReturnsNoDescriptor() {
         assertEquals(null, FaceShapeDescriptor.extract(sampleFace().take(200)))
     }
+    @Test
+    fun faceOnlySimilarityCannotConfirmOwner() {
+        assertEquals(
+            NativeIdentityEngine.DECISION_UNKNOWN,
+            NativeIdentityEngine.faceOnlyDecision(NativeIdentityEngine.DECISION_USER)
+        )
+    }
+
+    @Test
+    fun faceOnlyClearMismatchCanRejectOwner() {
+        assertEquals(
+            NativeIdentityEngine.DECISION_STRANGER,
+            NativeIdentityEngine.faceOnlyDecision(NativeIdentityEngine.DECISION_STRANGER)
+        )
+    }
+
+    @Test
+    fun faceOnlyAmbiguousEvidenceRemainsUnknown() {
+        assertEquals(
+            NativeIdentityEngine.DECISION_UNKNOWN,
+            NativeIdentityEngine.faceOnlyDecision(NativeIdentityEngine.DECISION_UNKNOWN)
+        )
+    }
+
 }
