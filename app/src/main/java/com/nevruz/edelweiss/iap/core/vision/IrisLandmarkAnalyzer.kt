@@ -397,6 +397,6 @@ class IrisLandmarkAnalyzer(
 
     companion object {
         // Bounded to keep multi-face detection practical on mobile CPUs.
-        private const val MAX_DETECTED_FACES = 3
+        private const val MAX_DETECTED_FACES = 5
     }
 }
