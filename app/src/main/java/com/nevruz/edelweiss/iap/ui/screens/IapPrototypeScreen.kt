@@ -46,6 +46,7 @@ fun IapPrototypeScreen() {
         )
     }
     var faceCount by remember { mutableIntStateOf(0) }
+    var cameraError by remember { mutableStateOf<String?>(null) }
 
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -67,7 +68,10 @@ fun IapPrototypeScreen() {
         if (hasCameraPermission) {
             FrontCameraPreview(
                 modifier = Modifier.fillMaxSize(),
-                onFacesDetected = { faceCount = it }
+                onIrisFrame = { frame -> faceCount = frame.faceCount },
+                onCameraError = { error ->
+                    cameraError = error.localizedMessage ?: "Kamera analizi başlatılamadı."
+                }
             )
 
             Column(
@@ -114,6 +118,13 @@ fun IapPrototypeScreen() {
                     shape = RoundedCornerShape(18.dp)
                 ) {
                     Column(modifier = Modifier.padding(16.dp)) {
+                        cameraError?.let { message ->
+                            Text(
+                                text = message,
+                                color = Color(0xFFFFB4AB),
+                                fontSize = 12.sp
+                            )
+                        }
                         Text(
                             text = stringResource(R.string.faces_detected, faceCount),
                             color = Color(0xFF8AF0B5),
