@@ -1,33 +1,103 @@
-# Iris Privacy (Göz Algılayıcısı) — Android Privacy Research Prototype
+# Iris Privacy — Göz Algılayıcısı
+
+<p align="center">
+  <strong>On-device screen-attention research for Android</strong><br>
+  Exploring whether a phone's front camera can help identify when someone other than the device owner may be looking at the screen.
+</p>
+
+<p align="center">
+  <a href="https://github.com/TechyTR/Edelweiss-IAP"><img src="https://img.shields.io/badge/Platform-Android-3DDC84?style=for-the-badge&logo=android&logoColor=white" alt="Android platform"></a>
+  <a href="https://kotlinlang.org/"><img src="https://img.shields.io/badge/Kotlin-7F52FF?style=for-the-badge&logo=kotlin&logoColor=white" alt="Kotlin"></a>
+  <a href="https://www.rust-lang.org/"><img src="https://img.shields.io/badge/Rust-000000?style=for-the-badge&logo=rust&logoColor=white" alt="Rust"></a>
+  <a href="https://www.python.org/"><img src="https://img.shields.io/badge/Python-3776AB?style=for-the-badge&logo=python&logoColor=white" alt="Python"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-GPL--3.0--only-blue?style=for-the-badge&logo=gnu&logoColor=white" alt="GNU GPL 3.0 only license"></a>
+</p>
+
+<p align="center">
+  <a href="#overview">Overview</a> ·
+  <a href="#feature-cards">Features</a> ·
+  <a href="#how-it-works">How it works</a> ·
+  <a href="#privacy-by-design">Privacy</a> ·
+  <a href="#build">Build</a>
+</p>
 
 **Iris Privacy**, also known as **Göz Algılayıcısı**, is an experimental open-source Android application that explores on-device camera-based screen-attention analysis and local eye-region visual matching. The project is developed by **TechyTR / Nevruz**.
 
-- **Repository:** https://github.com/TechyTR/Edelweiss-IAP
-- **Platform:** Android
-- **Application ID:** `com.nevruz.edelweiss.iap`
-- **Languages and tooling:** Kotlin, Rust and Python
-- **License:** GNU GPL-3.0-only
+> [!IMPORTANT]
+> **Research prototype, not a security product.** Iris Privacy is not an infrared eye tracker, validated iris-recognition system, or secure biometric authenticator. RGB eye descriptors are experimental. Detection and identity decisions can be uncertain, especially with multiple people. Do not use this application for access control or other safety-critical decisions.
 
-**Research limitation:** This is not an infrared eye tracker, validated iris-recognition system, or secure biometric authenticator. RGB eye descriptors are experimental. Detection and identity decisions can be uncertain, especially with multiple people, so the application must not be used for access control or other safety-critical decisions.
-
-## Project overview
+## Overview
 
 Iris Privacy investigates whether a phone's front camera can help estimate when another visible person is directing attention toward the screen. It combines face/eye-region observations, temporal continuity, sensor context and conservative decision states (`USER`, `STRANGER`, `UNKNOWN`). A person merely appearing in the camera frame is not, by itself, treated as a privacy threat.
 
-## Search terms
+## Feature cards
 
-Iris Privacy, Göz Algılayıcısı, Android privacy app, Android camera privacy, screen attention detection, face and eye tracking research, on-device computer vision, MediaPipe Android, Kotlin Android, Rust computer vision, open-source Android privacy project.
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <h3>👁️ Eye-region analysis</h3>
+      Evaluates left and right eye observations independently, using local image-quality checks before matching.
+    </td>
+    <td width="50%" valign="top">
+      <h3>🧠 On-device learning</h3>
+      Keeps enrolled templates and accepted learning samples in app-private storage on the device.
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <h3>🛡️ Privacy-conscious design</h3>
+      Raw camera frames and face images are not written to persistent storage. Camera analysis is visible and permission-based.
+    </td>
+    <td width="50%" valign="top">
+      <h3>🔎 Conservative decisions</h3>
+      Uses `USER`, `STRANGER` and `UNKNOWN` states rather than treating every detected face as a privacy threat.
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <h3>🧪 Research-first validation</h3>
+      Documents uncertainty and calls for real-device testing instead of claiming unmeasured recognition accuracy.
+    </td>
+    <td width="50%" valign="top">
+      <h3>🌐 Open development</h3>
+      Source code is published under GNU GPL-3.0-only; contributions and review are welcome.
+    </td>
+  </tr>
+</table>
 
-## Platform support
+## Project information
 
-- Minimum Android version: **Android 10 (API 29)**.
-- Target SDK: 35.
-- The project uses AndroidX/CameraX APIs compatible with the declared minimum SDK.
+| Item | Details |
+|---|---|
+| Repository | [TechyTR/Edelweiss-IAP](https://github.com/TechyTR/Edelweiss-IAP) |
+| Platform | Android |
+| Application ID | `com.nevruz.edelweiss.iap` |
+| Languages and tooling | Kotlin, Rust and Python |
+| Minimum Android version | Android 10 (API 29) |
+| Target SDK | 35 |
+| License | [GNU GPL-3.0-only](LICENSE) |
 
-## Localized application name
+## How it works
 
-- Turkish device language (`values-tr`): **Göz Algılayıcısı**
-- All other languages (default `values`): **Iris Privacy**
+The current research pipeline can be summarized as follows:
+
+```mermaid
+flowchart TD
+    A[Front camera frame] --> B[Face Landmarker]
+    B --> C[Eye-region observations]
+    C --> D[Per-eye quality checks]
+    D --> E[Local profile comparison]
+    E --> F[Temporal continuity checks]
+    F --> G{Decision state}
+    G --> H[USER]
+    G --> I[STRANGER]
+    G --> J[UNKNOWN]
+    H --> K[Eligible home-context learning]
+    I --> L[No profile update]
+    J --> L
+```
+
+This diagram is a high-level explanation of the current experimental flow, not a claim that every stage is fully validated.
 
 ## Current experimental vision pipeline
 
@@ -40,7 +110,7 @@ Iris Privacy, Göz Algılayıcısı, Android privacy app, Android camera privacy
 - The face contour, jaw ratio, face aspect ratio, eye spacing and chin position are secondary, short-lived tracking cues only. They can help reacquire the same face briefly or signal that the visible face changed while eye data is unavailable. They are not saved as identity templates.
 - The current RGB eye descriptor is experimental visual matching, not validated iris biometrics and not a replacement for Android BiometricPrompt.
 
-## On-device memory and privacy
+## Privacy by design
 
 - The base left/right templates and accepted paired learning samples are stored locally in app-private storage.
 - Template data is encrypted with AES-GCM using an Android Keystore key.
@@ -67,12 +137,12 @@ Android 8+ uses adaptive icons and the platform launcher mask. Android 13+ recei
 
 Open the repository in Android Studio with JDK 17 and Android SDK 35 installed. CMake 3.22.1 is used for the existing native library.
 
+## Contributing
+
+Bug reports, reproducible test results and focused pull requests are welcome. Please describe the device, Android version and steps to reproduce issues. Do not submit private face images, raw camera recordings or other people's biometric data.
+
 ## License
 
 The original project source code is licensed under **GNU General Public License v3.0 only (GPL-3.0-only)**.
-See [LICENSE](LICENSE) for the full license text.
 
-If you distribute a modified version of this project, GPL-3.0 requires you to
-provide recipients the corresponding source code under the same license.
-Third-party libraries, models, and external assets remain subject to their
-own licenses and notices. See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+See [LICENSE](LICENSE) for the full license text. If you distribute a modified version of this project, GPL-3.0 requires you to provide recipients the corresponding source code under the same license. Third-party libraries, models, and external assets remain subject to their own licenses and notices. See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
