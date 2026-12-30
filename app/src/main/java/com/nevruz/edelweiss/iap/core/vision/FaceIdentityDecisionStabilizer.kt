@@ -33,7 +33,11 @@ class FaceIdentityDecisionStabilizer(
             evidence.candidateDecision = NativeIdentityEngine.DECISION_UNKNOWN
             evidence.consecutiveCandidateFrames = 0
             if (evidence.unknownSinceMs == 0L) evidence.unknownSinceMs = timestampMs
-            if (timestampMs - evidence.unknownSinceMs > unknownGraceMs) {
+            // Stranger labels are intentionally fragile: uncertain evidence
+            // immediately revokes them. Enrolled owner identity keeps its grace period.
+            if (evidence.confirmedDecision == NativeIdentityEngine.DECISION_STRANGER ||
+                timestampMs - evidence.unknownSinceMs > unknownGraceMs
+            ) {
                 evidence.confirmedDecision = NativeIdentityEngine.DECISION_UNKNOWN
             }
             return evidence.confirmedDecision
