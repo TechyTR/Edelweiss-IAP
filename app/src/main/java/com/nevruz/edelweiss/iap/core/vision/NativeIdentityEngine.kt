@@ -25,7 +25,8 @@ data class IdentityEvaluation(
  * The current RGB descriptor is experimental, not a validated iris biometric.
  */
 class NativeIdentityEngine(
-    private val memoryStore: IdentityMemoryStore? = null
+    private val memoryStore: IdentityMemoryStore? = null,
+    private val biometricStore: BiometricEnrollmentStore? = null
 ) : AutoCloseable {
     private val stateHandle = NativeBridge.identityEngineCreate(32)
     private var leftHandle = NativeBridge.identityEngineCreate(32)
@@ -57,7 +58,8 @@ class NativeIdentityEngine(
     var enrollmentSampleCount: Int = 0
         private set
     val hasFaceIdentityProfile: Boolean
-        @Synchronized get() = faceSamples.any(FaceShapeDescriptor::isCompatible)
+        @Synchronized get() = faceSamples.any(FaceShapeDescriptor::isCompatible) ||
+            biometricStore?.hasFacePoseProfile() == true
 
     private val leftEnrollmentSamples = mutableListOf<FloatArray>()
     private val rightEnrollmentSamples = mutableListOf<FloatArray>()
@@ -233,10 +235,10 @@ class NativeIdentityEngine(
     }
 
     private fun evaluateFaceShape(descriptor: FloatArray?, headYawProxy: Float): Int {
-        if (!FaceShapeDescriptor.isCompatible(descriptor) || faceSamples.isEmpty()) {
-            return DECISION_UNKNOWN
-        }
-        val nearestDistance = faceSamples.asSequence()
+        if (!FaceShapeDescriptor.isCompatible(descriptor)) return DECISION_UNKNOWN
+        val poseSamples = biometricStore?.facePoseDescriptors().orEmpty()
+        val allSamples = faceSamples.asSequence() + poseSamples.asSequence()
+        val nearestDistance = allSamples
             .filter { FaceShapeDescriptor.isCompatible(it) }
             .mapNotNull { FaceShapeDescriptor.distance(it, descriptor!!) }
             .minOrNull() ?: return DECISION_UNKNOWN
@@ -464,6 +466,7 @@ class NativeIdentityEngine(
         isEnrolled = false
         return runCatching {
             memoryStore?.clear()
+            biometricStore?.clear()
             rebuildEyeMemories()
             true
         }.getOrDefault(false)
