@@ -63,6 +63,18 @@ class ScreenAttentionEngineTest {
         assertEquals(stranger, tracker.update(11L, stranger, 400L))
     }
 
+    @Test fun confirmedIdentityExpiresAfterProlongedUnknownEvidence() {
+        val tracker = FaceIdentityDecisionStabilizer()
+        val user = NativeIdentityEngine.DECISION_USER
+        assertEquals(NativeIdentityEngine.DECISION_UNKNOWN, tracker.update(11L, user, 100L))
+        assertEquals(user, tracker.update(11L, user, 200L))
+        assertEquals(user, tracker.update(11L, NativeIdentityEngine.DECISION_UNKNOWN, 300L))
+        assertEquals(
+            NativeIdentityEngine.DECISION_UNKNOWN,
+            tracker.update(11L, NativeIdentityEngine.DECISION_UNKNOWN, 1_200L)
+        )
+    }
+
     private fun directFace() = FaceAttentionObservation(
         centerX = 0.5f, centerY = 0.5f, width = 0.25f, height = 0.35f,
         headYawProxy = 0f, headPitchProxy = 0.3f,
