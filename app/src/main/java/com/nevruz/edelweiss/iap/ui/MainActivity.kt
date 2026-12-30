@@ -129,11 +129,14 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent {
+            val biometricStore = remember { BiometricEnrollmentStore(this@MainActivity) }
             val identityEngine = remember {
-                NativeIdentityEngine(IdentityMemoryStore(this@MainActivity))
+                NativeIdentityEngine(
+                    memoryStore = IdentityMemoryStore(this@MainActivity),
+                    biometricStore = biometricStore
+                )
             }
             val decisionLog = remember { DecisionLogRepository(this@MainActivity) }
-            val biometricStore = remember { BiometricEnrollmentStore(this@MainActivity) }
             var logRevision by remember { mutableIntStateOf(0) }
             val initialPage = when {
                 !identityEngine.isEnrolled -> IapPage.ONBOARDING
@@ -969,9 +972,15 @@ private fun IapTestScreen(
             runningMode = RunningMode.IMAGE
         )
     }
-    val speechEngine = remember(context) { TextToSpeech(context, null) }
-    LaunchedEffect(speechEngine) {
-        speechEngine.language = Locale("tr", "TR")
+    val speechEngine = remember(context) {
+        var engine: TextToSpeech? = null
+        val instance = TextToSpeech(context) { status ->
+            if (status == TextToSpeech.SUCCESS) {
+                engine?.language = Locale("tr", "TR")
+            }
+        }
+        engine = instance
+        instance
     }
     DisposableEffect(stillAnalyzer, speechEngine) {
         onDispose {
@@ -1293,7 +1302,7 @@ private fun IapTestScreen(
                         val ambientLux = sensorFusion.snapshot().ambientLux
                         screenFillAlpha = if (
                             enrollmentOnly && cameraLensFacing == CameraSelector.LENS_FACING_FRONT &&
-                            ambientLux != null && ambientLux < 15f
+                            ((ambientLux != null && ambientLux < 15f) || quality == IrisCaptureQuality.TOO_DARK)
                         ) 0.16f else 0f
                         enrollmentProgress = count
                         isCollecting = identityEngine.isCollectingEnrollment
@@ -1350,9 +1359,19 @@ private fun IapTestScreen(
                                     }
                                 }
                             } else {
+                                val stillQuality = IrisCaptureQualityEvaluator.evaluate(stillFrame)
                                 val observation = stillFrame.faceObservations.singleOrNull()?.attention
                                 val descriptor = stillFrame.faceObservations.singleOrNull()?.identityDescriptor
-                                val result = poseTracker.record(observation, descriptor)
+                                val result = if (stillQuality == IrisCaptureQuality.READY) {
+                                    poseTracker.record(observation, descriptor)
+                                } else {
+                                    com.nevruz.edelweiss.iap.core.vision.FacePoseCaptureResult(
+                                        accepted = false,
+                                        target = poseTracker.nextTarget()!!,
+                                        count = poseTracker.counts()[poseTracker.nextTarget()!!.key] ?: 0,
+                                        message = "Yüz çekimi için görüntü kalitesi yetersiz: ${stillQuality.messageTr}"
+                                    )
+                                }
                                 if (result.accepted && result.target.key == "front" &&
                                     identityEngine.isCollectingEnrollment &&
                                     identityEngine.enrollmentSampleCount < 10
