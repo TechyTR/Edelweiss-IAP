@@ -22,13 +22,13 @@ data class IrisTextureDescriptor(
 )
 
 object IrisTextureEngine {
-    const val FEATURE_SIZE = RADIAL_BINS * ANGULAR_BINS
-    const val MIN_IRIS_DIAMETER_PX = 36f
-
     private const val RADIAL_BINS = 8
     private const val ANGULAR_BINS = 64
     private const val INNER_RADIUS_RATIO = 0.34f
     private const val OUTER_RADIUS_RATIO = 0.88f
+
+    const val FEATURE_SIZE = RADIAL_BINS * ANGULAR_BINS
+    const val MIN_IRIS_DIAMETER_PX = 36f
 
     fun extract(bitmap: Bitmap, frame: IrisFrameResult): List<IrisTextureDescriptor> {
         if (bitmap.isRecycled || frame.faceCount != 1) return emptyList()
