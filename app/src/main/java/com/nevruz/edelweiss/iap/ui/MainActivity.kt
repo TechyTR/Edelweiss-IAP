@@ -1078,11 +1078,36 @@ private fun IapTestScreen(
                             "Dikkat: kişi takibi · kullanıcı doğrulaması bekleniyor"
                         else -> "Dikkat: " + attention.people.size + " kişi · diğer bakış: yok"
                     } + (if (sideGazeCount > 0) " · yan bakış: " + sideGazeCount else "") + sensorLabel
-                    val label = when (evaluation.decision) {
-                        NativeIdentityEngine.DECISION_USER -> "USER · deneysel göz eşleşmesi"
+                    // Stabilize each face independently. The global Rust evaluator
+                    // intentionally abstains on multi-face frames; the per-face path
+                    // supplies the owner decision without mixing people together.
+                    val decisionsByFaceIndex = frame.faceObservations.mapIndexed { index, _ ->
+                        val trackId = attention.people.firstOrNull { it.faceIndex == index }?.trackId
+                        val candidate = faceIdentityCandidates.getOrNull(index)
+                            ?: NativeIdentityEngine.DECISION_UNKNOWN
+                        if (trackId == null) {
+                            NativeIdentityEngine.DECISION_UNKNOWN
+                        } else {
+                            identityDecisionStabilizer.update(trackId, candidate, frameTimestampMs)
+                        }
+                    }
+                    val hasConfirmedUser = decisionsByFaceIndex.any {
+                        it == NativeIdentityEngine.DECISION_USER
+                    }
+                    val displayDecision = when {
+                        hasConfirmedUser -> NativeIdentityEngine.DECISION_USER
+                        frame.faceCount > 1 -> NativeIdentityEngine.DECISION_UNKNOWN
+                        else -> evaluation.decision
+                    }
+                    val label = when (displayDecision) {
+                        NativeIdentityEngine.DECISION_USER ->
+                            if (frame.faceCount > 1) "USER · çoklu kişi arasında eşleşti"
+                            else "USER · deneysel göz eşleşmesi"
                         NativeIdentityEngine.DECISION_STRANGER -> "STRANGER · eşleşmeyen göz profili"
                         else -> when {
                             !identityEngine.isEnrolled -> "UNKNOWN · Iris ID kaydı bekleniyor"
+                            frame.faceCount > 1 ->
+                                "UNKNOWN · çoklu kişi içinde kullanıcı eşleşmesi bekleniyor"
                             evaluation.faceContinuity -> "UNKNOWN · göz doğrulaması bekleniyor"
                             evaluation.faceGeometryChanged -> "UNKNOWN · yüz konumu değişti"
                             else -> "UNKNOWN · güvenilir karar yok"
@@ -1130,13 +1155,8 @@ private fun IapTestScreen(
                     // person receive the same fused eye+face result. If iris landmarks
                     // are absent, keep a label at the estimated eye line.
                     val markers = frame.faceObservations.mapIndexed { index, observation ->
-                        val trackId = attention.people.firstOrNull { it.faceIndex == index }?.trackId
-                        val candidate = faceIdentityCandidates.getOrNull(index)
-                            ?: NativeIdentityEngine.DECISION_UNKNOWN
-                        val decision = if (trackId == null) {
+                        val decision = decisionsByFaceIndex.getOrElse(index) {
                             NativeIdentityEngine.DECISION_UNKNOWN
-                        } else {
-                            identityDecisionStabilizer.update(trackId, candidate, frameTimestampMs)
                         }
                         val identityLabel = when (decision) {
                             NativeIdentityEngine.DECISION_USER -> "USER"

@@ -27,8 +27,8 @@ data class IrisEyePoint(
     val sharpnessScore: Float = 0f,
     val clippedFraction: Float = 0f,
     val chromaticFeatures: EyeChromaticFeatures? = null,
-    // 0 = image-left eye, 1 = image-right eye. Keeps a lone visible eye
-    // assigned to its own profile instead of shifting it into the other side.
+    // Stable eye slot for this face (provided from the corresponding
+    // MediaPipe iris landmark group by IrisLandmarkAnalyzer).
     val side: Int = if (x < 0.5f) 0 else 1
 )
 
@@ -178,8 +178,14 @@ class IrisLandmarkAnalyzer(
                     val attention = extractAttentionObservation(landmarks, bitmap) ?: return@mapNotNull null
                     val faceEyes = if (landmarks.size >= 478) {
                         listOfNotNull(
-                            irisPoint(landmarks, 468, 469, 471, bitmap, intArrayOf(33, 160, 158, 133, 153, 144)),
-                            irisPoint(landmarks, 473, 474, 476, bitmap, intArrayOf(362, 387, 385, 263, 373, 380))
+                            irisPoint(
+                                landmarks, 468, 469, 471, bitmap,
+                                intArrayOf(33, 160, 158, 133, 153, 144), eyeSide = 0
+                            ),
+                            irisPoint(
+                                landmarks, 473, 474, 476, bitmap,
+                                intArrayOf(362, 387, 385, 263, 373, 380), eyeSide = 1
+                            )
                         ).sortedBy { it.x }
                     } else emptyList()
                     FaceIrisObservation(
@@ -246,8 +252,14 @@ class IrisLandmarkAnalyzer(
                     ?: return@mapNotNull null
                 val faceEyes = if (landmarks.size >= 478) {
                     listOfNotNull(
-                        irisPoint(landmarks, 468, 469, 471, bitmap, intArrayOf(33, 160, 158, 133, 153, 144)),
-                        irisPoint(landmarks, 473, 474, 476, bitmap, intArrayOf(362, 387, 385, 263, 373, 380))
+                        irisPoint(
+                            landmarks, 468, 469, 471, bitmap,
+                            intArrayOf(33, 160, 158, 133, 153, 144), eyeSide = 0
+                        ),
+                        irisPoint(
+                            landmarks, 473, 474, 476, bitmap,
+                            intArrayOf(362, 387, 385, 263, 373, 380), eyeSide = 1
+                        )
                     ).sortedBy { it.x }
                 } else emptyList()
                 FaceIrisObservation(
@@ -414,7 +426,8 @@ class IrisLandmarkAnalyzer(
         edgeAIndex: Int,
         edgeBIndex: Int,
         bitmap: Bitmap,
-        eyeContourIndices: IntArray
+        eyeContourIndices: IntArray,
+        eyeSide: Int
     ): IrisEyePoint? {
         val center = landmarks[centerIndex]
         val edgeA = landmarks[edgeAIndex]
@@ -445,7 +458,9 @@ class IrisLandmarkAnalyzer(
             sharpnessScore = region.sharpnessScore,
             clippedFraction = region.clippedFraction,
             chromaticFeatures = chromatic,
-            side = if (center.x() < 0.5f) 0 else 1
+            // Landmark-group slot is face-relative; absolute frame X breaks
+            // pairing whenever a detected person is away from screen center.
+            side = eyeSide
         )
     }
 

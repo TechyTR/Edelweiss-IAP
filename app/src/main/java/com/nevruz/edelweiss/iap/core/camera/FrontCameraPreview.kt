@@ -1,5 +1,7 @@
 package com.nevruz.edelweiss.iap.core.camera
 
+import android.content.res.Configuration
+import android.view.Surface
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.Preview
@@ -12,6 +14,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -30,6 +33,7 @@ fun FrontCameraPreview(
     onCameraError: (Exception) -> Unit
 ) {
     val context = LocalContext.current
+    val configuration = LocalConfiguration.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val currentOnIrisFrame by rememberUpdatedState(onIrisFrame)
     val currentOnCameraError by rememberUpdatedState(onCameraError)
@@ -39,7 +43,7 @@ fun FrontCameraPreview(
             scaleType = PreviewView.ScaleType.FILL_CENTER
         }
     }
-    DisposableEffect(previewView, lifecycleOwner) {
+    DisposableEffect(previewView, lifecycleOwner, configuration.orientation) {
         val analysisExecutor = Executors.newSingleThreadExecutor()
         val future = ProcessCameraProvider.getInstance(context)
         var disposed = false
@@ -54,11 +58,18 @@ fun FrontCameraPreview(
                 val cameraProvider = future.get()
                 if (disposed) return@addListener
 
-                val preview = Preview.Builder().build().also {
-                    it.setSurfaceProvider(previewView.surfaceProvider)
-                }
+                val fallbackRotation = if (
+                    configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+                ) Surface.ROTATION_90 else Surface.ROTATION_0
+                val targetRotation = previewView.display?.rotation ?: fallbackRotation
+                val preview = Preview.Builder()
+                    .setTargetRotation(targetRotation)
+                    .build().also {
+                        it.setSurfaceProvider(previewView.surfaceProvider)
+                    }
                 val analysis = ImageAnalysis.Builder()
                     .setTargetResolution(android.util.Size(640, 480))
+                    .setTargetRotation(targetRotation)
                     .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
                     .build()
 
