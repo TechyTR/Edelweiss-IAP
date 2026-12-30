@@ -6,6 +6,8 @@ import android.security.keystore.KeyProperties
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 import java.security.KeyStore
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
@@ -25,6 +27,22 @@ class BiometricEnrollmentStore(context: Context) {
     @Synchronized
     fun facePoseCount(bucket: String): Int =
         load().optJSONObject("facePoses")?.optJSONArray(bucket)?.length() ?: 0
+
+    @Synchronized
+    fun neutralPose(): Pair<Float, Float>? {
+        val pose = load().optJSONObject("neutralPose") ?: return null
+        val yaw = pose.optDouble("yaw", Double.NaN).toFloat()
+        val pitch = pose.optDouble("pitch", Double.NaN).toFloat()
+        return if (yaw.isFinite() && pitch.isFinite()) yaw to pitch else null
+    }
+
+    @Synchronized
+    fun saveNeutralPose(yaw: Float, pitch: Float) {
+        require(yaw.isFinite() && pitch.isFinite())
+        val json = load()
+        json.put("neutralPose", JSONObject().put("yaw", yaw.toDouble()).put("pitch", pitch.toDouble()))
+        save(json)
+    }
 
     @Synchronized
     fun addIrisDescriptors(descriptors: List<IrisTextureDescriptor>): Pair<Int, Int> {
@@ -96,9 +114,16 @@ class BiometricEnrollmentStore(context: Context) {
             output.write(ciphertext)
             output.flush()
         }
-        if (!temp.renameTo(file)) {
+        try {
+            Files.move(
+                temp.toPath(),
+                file.toPath(),
+                StandardCopyOption.REPLACE_EXISTING,
+                StandardCopyOption.ATOMIC_MOVE
+            )
+        } catch (error: Exception) {
             temp.delete()
-            throw IllegalStateException("Biyometrik örnekler güvenli biçimde kaydedilemedi.")
+            throw IllegalStateException("Biyometrik örnekler güvenli biçimde kaydedilemedi.", error)
         }
     }
 
