@@ -193,7 +193,8 @@ class IrisLandmarkAnalyzer(
                         faceEyes,
                         extractFaceSupport(landmarks),
                         FaceShapeDescriptor.extract(
-                            landmarks.map { FaceLandmarkPoint(it.x(), it.y(), it.z()) }
+                            landmarks.map { FaceLandmarkPoint(it.x(), it.y(), it.z()) },
+                            imageHeightToWidthRatio = bitmap.height.toFloat() / bitmap.width.coerceAtLeast(1)
                         )
                     )
                 }
@@ -267,7 +268,8 @@ class IrisLandmarkAnalyzer(
                         faceEyes,
                         extractFaceSupport(landmarks),
                         FaceShapeDescriptor.extract(
-                            landmarks.map { FaceLandmarkPoint(it.x(), it.y(), it.z()) }
+                            landmarks.map { FaceLandmarkPoint(it.x(), it.y(), it.z()) },
+                            imageHeightToWidthRatio = bitmap.height.toFloat() / bitmap.width.coerceAtLeast(1)
                         )
                     )
             }
@@ -359,7 +361,7 @@ class IrisLandmarkAnalyzer(
             // Visibility proxy only. It is not a blink or gaze classifier.
             return ((aperture - 0.025f) / 0.22f).coerceIn(0f, 1f)
         }
-        fun chromaticConfidence(centerIndex: Int, contour: IntArray): Float? {
+        fun chromaticFeatures(centerIndex: Int, contour: IntArray): EyeChromaticFeatures? {
             if (landmarks.size < 478) return null
             val a = landmarks.getOrNull(if (centerIndex == 468) 469 else 474) ?: return null
             val b = landmarks.getOrNull(if (centerIndex == 468) 471 else 476) ?: return null
@@ -369,10 +371,18 @@ class IrisLandmarkAnalyzer(
             )
             return EyeChromaticAnalyzer.analyze(
                 bitmap, landmarks, contour, centerIndex, diameter
-            )?.confidence
+            )
         }
         val leftContour = intArrayOf(33, 160, 158, 133, 153, 144)
         val rightContour = intArrayOf(362, 387, 385, 263, 373, 380)
+        val leftPupil = chromaticFeatures(468, leftContour)
+        val rightPupil = chromaticFeatures(473, rightContour)
+        val leftPupilUsable = leftPupil?.takeIf {
+            it.confidence >= MIN_PUPIL_TRACKING_CONFIDENCE && it.pupilOffsetX != null
+        }
+        val rightPupilUsable = rightPupil?.takeIf {
+            it.confidence >= MIN_PUPIL_TRACKING_CONFIDENCE && it.pupilOffsetX != null
+        }
 
         return FaceAttentionObservation(
             centerX = (minX + maxX) * 0.5f,
@@ -381,14 +391,18 @@ class IrisLandmarkAnalyzer(
             height = faceHeight,
             headYawProxy = ((nose.first - eyeCenterX) / faceWidth).coerceIn(-0.5f, 0.5f),
             headPitchProxy = ((nose.second - eyeCenterY) / faceHeight).coerceIn(-0.2f, 0.8f),
-            leftEyeHorizontalOffset = horizontalOffset(468, 33, 133),
-            rightEyeHorizontalOffset = horizontalOffset(473, 362, 263),
-            leftEyeVerticalOffset = verticalOffset(468, 159, 145),
-            rightEyeVerticalOffset = verticalOffset(473, 386, 374),
+            // Prefer a measured dark-pupil centroid; fall back to iris landmarks
+            // when reflections, low light or blur make pupil pixels unreliable.
+            leftEyeHorizontalOffset = leftPupilUsable?.pupilOffsetX ?: horizontalOffset(468, 33, 133),
+            rightEyeHorizontalOffset = rightPupilUsable?.pupilOffsetX ?: horizontalOffset(473, 362, 263),
+            leftEyeVerticalOffset = leftPupilUsable?.pupilOffsetY?.plus(0.5f)
+                ?: verticalOffset(468, 159, 145),
+            rightEyeVerticalOffset = rightPupilUsable?.pupilOffsetY?.plus(0.5f)
+                ?: verticalOffset(473, 386, 374),
             leftEyeVisibility = eyeVisibility(159, 145, 33, 133),
             rightEyeVisibility = eyeVisibility(386, 374, 362, 263),
-            leftEyeChromaticConfidence = chromaticConfidence(468, leftContour),
-            rightEyeChromaticConfidence = chromaticConfidence(473, rightContour)
+            leftEyeChromaticConfidence = leftPupil?.confidence,
+            rightEyeChromaticConfidence = rightPupil?.confidence
         )
     }
 
@@ -609,5 +623,6 @@ class IrisLandmarkAnalyzer(
     companion object {
         // Bounded to keep multi-face detection practical on mobile CPUs.
         private const val MAX_DETECTED_FACES = 5
+        private const val MIN_PUPIL_TRACKING_CONFIDENCE = 0.24f
     }
 }
