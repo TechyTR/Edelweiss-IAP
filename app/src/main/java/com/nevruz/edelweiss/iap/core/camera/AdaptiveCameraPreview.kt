@@ -59,6 +59,7 @@ fun AdaptiveCameraPreview(
         }
     }
     var imageCapture by remember { mutableStateOf<ImageCapture?>(null) }
+    var lastHandledCaptureRequest by remember { mutableIntStateOf(0) }
     val mainExecutor = remember(context) { ContextCompat.getMainExecutor(context) }
 
     DisposableEffect(previewView, lifecycleOwner, configuration.orientation, lensFacing) {
@@ -151,7 +152,8 @@ fun AdaptiveCameraPreview(
 
     LaunchedEffect(captureRequestId, imageCapture) {
         val capture = imageCapture ?: return@LaunchedEffect
-        if (captureRequestId <= 0) return@LaunchedEffect
+        if (captureRequestId <= lastHandledCaptureRequest) return@LaunchedEffect
+        lastHandledCaptureRequest = captureRequestId
         capture.takePicture(
             mainExecutor,
             object : ImageCapture.OnImageCapturedCallback() {
