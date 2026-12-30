@@ -4,6 +4,9 @@ import android.Manifest
 import android.speech.tts.TextToSpeech
 import android.os.VibrationEffect
 import android.os.Vibrator
+import android.os.Build
+import android.os.SystemClock
+import android.view.HapticFeedbackConstants
 import android.content.pm.PackageManager
 import android.graphics.ImageDecoder
 import android.os.Bundle
@@ -22,6 +25,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
+import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.PhotoCamera
@@ -76,6 +80,10 @@ import java.util.Date
 import java.util.Locale
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.ui.platform.LocalView
 
 private enum class IapPage { ONBOARDING, HOME, TEST, IRIS_ID, ABOUT, PRIVACY, SETTINGS, THEMES, LOG }
 
@@ -93,32 +101,13 @@ private data class IapPalette(
 )
 
 private enum class IapVisualTheme(val title: String, val description: String) {
-    STANDARD("Standard", "Mevcut koyu arayüz"),
-    FROSTED_GLASS("Frosted Glass", "Yarı saydam, buzlu cam yüzeyler"),
-    MATERIAL_DESIGN("Material Design", "Material 3 yüzeyleri ve vurgu renkleri");
-
-    val palette: IapPalette
-        get() = when (this) {
-            STANDARD -> IapPalette(
-                Color(0xFF171717), Color(0xFF117800), Color(0xFF252525), Color(0xFF484848),
-                Color(0xFFF5F5F5), Color(0xFFB5B5B5), Color(0xFF67CDFF),
-                Color(0xFF718ED7), Color(0xFF5767F9)
-            )
-            FROSTED_GLASS -> IapPalette(
-                Color(0xFF101820), Color(0xFF183B3A), Color(0xAA263746), Color(0x99566C7C),
-                Color(0xFFF5FAFF), Color(0xFFC2D0DC), Color(0xFF8DDCFF),
-                Color(0xFFB5A7FF), Color(0xFF526FAD), glass = true
-            )
-            MATERIAL_DESIGN -> IapPalette(
-                Color(0xFF10131B), Color(0xFF173B32), Color(0xFF202735), Color(0xFF303D50),
-                Color(0xFFF1F3FA), Color(0xFFBBC5D6), Color(0xFFB8C7FF),
-                Color(0xFF9CCAFF), Color(0xFF526A9B)
-            )
-        }
+    MATERIAL_YOU(
+        "Material You",
+        "Dinamik Material 3 renkleri ve gerçek, bulanık Liquid Glass yüzeyleri"
+    );
 
     companion object {
-        fun fromStored(value: String?): IapVisualTheme =
-            entries.firstOrNull { it.name == value } ?: STANDARD
+        fun fromStored(value: String?): IapVisualTheme = MATERIAL_YOU
     }
 }
 
@@ -164,7 +153,30 @@ class MainActivity : ComponentActivity() {
                     )
                 )
             }
-            val palette = visualTheme.palette
+            val materialScheme = remember {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    dynamicDarkColorScheme(this@MainActivity)
+                } else {
+                    darkColorScheme()
+                }
+            }
+            val palette = remember(materialScheme) {
+                IapPalette(
+                    background = materialScheme.background,
+                    testBackground = materialScheme.surfaceVariant,
+                    surface = materialScheme.surface,
+                    card = materialScheme.surface.copy(alpha = 0.34f),
+                    text = materialScheme.onSurface,
+                    muted = materialScheme.onSurfaceVariant,
+                    accent = materialScheme.primary,
+                    secondary = materialScheme.secondary,
+                    gradientMid = materialScheme.tertiary,
+                    glass = true
+                )
+            }
+            val licenseText = remember {
+                assets.open("LICENSE").bufferedReader().use { it.readText() }
+            }
 
             DisposableEffect(identityEngine) {
                 onDispose { identityEngine.close() }
@@ -172,30 +184,39 @@ class MainActivity : ComponentActivity() {
 
             CompositionLocalProvider(LocalIapPalette provides palette) {
             MaterialTheme(
-                colorScheme = darkColorScheme(
-                    background = palette.background,
-                    surface = palette.surface,
-                    primary = palette.accent,
-                    secondary = palette.secondary,
-                    onPrimary = Color(0xFF101010),
-                    onBackground = palette.text,
-                    onSurface = palette.text
-                ),
+                colorScheme = materialScheme,
                 typography = IrisTypography
             ) {
-                when (page) {
+                val hapticView = LocalView.current
+                val lastHapticAt = remember { mutableLongStateOf(0L) }
+                val lightHaptic = remember(hapticView) {
+                    {
+                        val now = SystemClock.uptimeMillis()
+                        if (now - lastHapticAt.longValue >= 90L) {
+                            hapticView.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                            lastHapticAt.longValue = now
+                        }
+                    }
+                }
+                var previousPage by remember { mutableStateOf(page) }
+                LaunchedEffect(page) {
+                    if (previousPage != page) {
+                        lightHaptic()
+                        previousPage = page
+                    }
+                }
+
+                LiquidGlassHost {
+                    Box(
+                        Modifier
+                            .fillMaxSize()
+                            .hapticTapFeedback(lightHaptic)
+                    ) {
+                when (page) {                when (page) {
                     IapPage.HOME -> IrisAppScreen(
-                        initialTheme = when (visualTheme) {
-                            IapVisualTheme.STANDARD -> IrisThemeMode.STANDARD
-                            IapVisualTheme.FROSTED_GLASS -> IrisThemeMode.FROSTED_GLASS
-                            IapVisualTheme.MATERIAL_DESIGN -> IrisThemeMode.MATERIAL
-                        },
-                        onThemeSelected = { selected ->
-                            visualTheme = when (selected) {
-                                IrisThemeMode.STANDARD -> IapVisualTheme.STANDARD
-                                IrisThemeMode.FROSTED_GLASS -> IapVisualTheme.FROSTED_GLASS
-                                IrisThemeMode.MATERIAL -> IapVisualTheme.MATERIAL_DESIGN
-                            }
+                        initialTheme = IrisThemeMode.MATERIAL,
+                        onThemeSelected = {
+                            visualTheme = IapVisualTheme.MATERIAL_YOU
                             getSharedPreferences("iap_preferences", MODE_PRIVATE)
                                 .edit().putString("visual_theme", visualTheme.name).apply()
                         },
@@ -344,9 +365,17 @@ logRepository = decisionLog,
                                 color = palette.muted
                             )
                             Text(
-                                "Uygulama lisansı: GNU General Public License v3.0 (GPL-3.0).",
-                                color = palette.muted
+                                "Lisans · GNU General Public License v3.0",
+                                color = palette.text,
+                                style = MaterialTheme.typography.titleMedium
                             )
+                            SelectionContainer {
+                                Text(
+                                    licenseText,
+                                    color = palette.muted,
+                                    style = MaterialTheme.typography.bodySmall
+                                )
+                            }
                             Text(
                                 "Üçüncü taraf açık kaynak bileşenlerin lisansları THIRD_PARTY_NOTICES.md dosyasında listelenmiştir.",
                                 color = palette.muted
@@ -482,39 +511,45 @@ private fun IapThemeScreen(
 ) {
     val palette = LocalIapPalette.current
     Column(
-        Modifier.fillMaxSize().background(palette.background).padding(24.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+        Modifier.fillMaxSize()
+            .background(palette.background)
+            .verticalScroll(rememberScrollState())
+            .padding(24.dp),
+        verticalArrangement = Arrangement.spacedBy(18.dp)
     ) {
         TextButton(onClick = onBack) {
             Text("‹  Ana Menü", color = palette.muted)
         }
-        Text("Temalar", color = palette.text, fontSize = 30.sp, fontWeight = FontWeight.Medium)
-        Text(
-            "Uygulamanın görünümünü seç. Seçimin cihazında saklanır.",
-            color = palette.muted,
-            style = MaterialTheme.typography.bodyMedium
-        )
-        IapVisualTheme.entries.forEach { theme ->
-            val active = theme == selectedTheme
-            Column(
-                Modifier.fillMaxWidth()
-                    .clip(RoundedCornerShape(20.dp))
-                    .background(if (theme == IapVisualTheme.FROSTED_GLASS) theme.palette.card.copy(alpha = 0.78f) else theme.palette.card)
-                    .clickable { onSelect(theme) }
-                    .padding(18.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(theme.title, color = theme.palette.text, fontSize = 19.sp, fontWeight = FontWeight.SemiBold)
-                    Spacer(Modifier.weight(1f))
-                    RadioButton(selected = active, onClick = { onSelect(theme) })
-                }
-                Text(theme.description, color = theme.palette.muted, style = MaterialTheme.typography.bodySmall)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf(theme.palette.background, theme.palette.card, theme.palette.accent, theme.palette.secondary).forEach { swatch ->
-                        Box(Modifier.size(width = 42.dp, height = 10.dp).clip(RoundedCornerShape(50)).background(swatch))
-                    }
-                }
+        Text("Görünüm", color = palette.text, fontSize = 30.sp, fontWeight = FontWeight.Medium)
+        Column(
+            Modifier.fillMaxWidth().liquidGlassSurface(
+                shape = RoundedCornerShape(26.dp),
+                tint = palette.card,
+                borderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
+                blurRadius = 30.dp
+            ).padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    Icons.Rounded.Palette,
+                    contentDescription = null,
+                    tint = palette.accent,
+                    modifier = Modifier.size(26.dp)
+                )
+                Spacer(Modifier.width(10.dp))
+                Text("Material You", color = palette.text, style = MaterialTheme.typography.titleLarge)
+                Spacer(Modifier.weight(1f))
+                Icon(Icons.Rounded.CheckCircle, contentDescription = "Etkin", tint = palette.accent)
+            }
+            Text(
+                "Arayüz renkleri desteklenen Android sürümlerinde cihaz duvar kâğıdından alınır. " +
+                    "Kartlar arka plandaki içeriği bulanıklaştırır; yüzeyler Material 3 şekilleri, " +
+                    "tipografisi ve etkileşim davranışlarını korur.",
+                color = palette.muted
+            )
+            Button(onClick = { onSelect(IapVisualTheme.MATERIAL_YOU) }) {
+                Text("Material You etkin")
             }
         }
     }
@@ -706,11 +741,12 @@ private fun MenuCard(
 ) {
     val palette = LocalIapPalette.current
     Box(
-        modifier = modifier.clip(RoundedCornerShape(19.dp))
-            .background(if (palette.glass) palette.card.copy(alpha = 0.78f) else palette.card)
-            .then(if (palette.glass) Modifier.border(1.dp, Color.White.copy(alpha = 0.18f), RoundedCornerShape(19.dp)) else Modifier)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 20.dp),
+        modifier = modifier.liquidGlassSurface(
+            shape = RoundedCornerShape(22.dp),
+            tint = palette.card,
+            borderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.62f),
+            blurRadius = 30.dp
+        ).clickable(onClick = onClick).padding(horizontal = 20.dp),
         contentAlignment = Alignment.CenterStart
     ) {
         Text(title, color = palette.text, fontSize = 18.sp)
@@ -740,12 +776,24 @@ private fun IapInfoScreen(
 ) {
     val palette = LocalIapPalette.current
     Column(
-        Modifier.fillMaxSize().background(palette.background).padding(24.dp),
-        verticalArrangement = Arrangement.spacedBy(20.dp)
+        Modifier.fillMaxSize()
+            .background(palette.background)
+            .verticalScroll(rememberScrollState())
+            .padding(24.dp),
+        verticalArrangement = Arrangement.spacedBy(18.dp)
     ) {
         TextButton(onClick = onBack) { Text("‹  Ana Menü", color = palette.muted) }
         Text(title, color = palette.text, fontSize = 30.sp)
-        content()
+        Column(
+            Modifier.fillMaxWidth().liquidGlassSurface(
+                shape = RoundedCornerShape(28.dp),
+                tint = palette.card.copy(alpha = 0.78f),
+                borderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.62f),
+                blurRadius = 32.dp
+            ).padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+            content = content
+        )
     }
 }
 
@@ -769,10 +817,12 @@ private fun MiniMenuCard(
 ) {
     val palette = LocalIapPalette.current
     Row(
-        modifier.clip(RoundedCornerShape(17.dp))
-            .background(palette.card)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp),
+        modifier.liquidGlassSurface(
+            shape = RoundedCornerShape(18.dp),
+            tint = palette.card,
+            borderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
+            blurRadius = 22.dp
+        ).clickable(onClick = onClick).padding(horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
@@ -847,6 +897,8 @@ private fun IapLearningLogScreen(
                         }
                     })
                 }
+                    }
+                }
             }
         }
     }
@@ -874,8 +926,12 @@ private fun DecisionLogCard(entry: DecisionLogEntry, onDelete: () -> Unit) {
     val leftSim = entry.leftSimilarity?.let { String.format(Locale.US, "%.2f", it) } ?: "—"
     val rightSim = entry.rightSimilarity?.let { String.format(Locale.US, "%.2f", it) } ?: "—"
     Column(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp))
-            .background(palette.card).padding(14.dp),
+        Modifier.fillMaxWidth().liquidGlassSurface(
+            shape = RoundedCornerShape(20.dp),
+            tint = palette.card,
+            borderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
+            blurRadius = 24.dp
+        ).padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
