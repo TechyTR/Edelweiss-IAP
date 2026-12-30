@@ -80,7 +80,25 @@ class BiometricEnrollmentStore(context: Context) {
             val key = eyeKey(descriptor.eyeSide)
             val array = json.optJSONArray(key) ?: JSONArray().also { json.put(key, it) }
             if (array.length() < REQUIRED_IRIS_SAMPLES) {
-                array.put(descriptor.vector.toJson())
+                var duplicate = false
+                for (index in 0 until array.length()) {
+                    val previous = array.optJSONArray(index) ?: continue
+                    if (previous.length() != descriptor.vector.size) continue
+                    var squaredDistance = 0.0
+                    for (i in descriptor.vector.indices) {
+                        val delta = descriptor.vector[i].toDouble() - previous.optDouble(i, Double.NaN)
+                        if (!delta.isFinite()) {
+                            squaredDistance = Double.POSITIVE_INFINITY
+                            break
+                        }
+                        squaredDistance += delta * delta
+                    }
+                    if (kotlin.math.sqrt(squaredDistance / descriptor.vector.size) < MIN_IRIS_SAMPLE_DISTANCE) {
+                        duplicate = true
+                        break
+                    }
+                }
+                if (!duplicate) array.put(descriptor.vector.toJson())
             }
         }
         save(json)
@@ -199,6 +217,7 @@ class BiometricEnrollmentStore(context: Context) {
         const val REQUIRED_POSE_SAMPLES = 5
         const val MIN_TEXTURE_QUALITY = 0.20f
         const val MIN_FACE_SAMPLE_DISTANCE = 0.0001f
+        const val MIN_IRIS_SAMPLE_DISTANCE = 0.0001
         const val FORMAT_VERSION = 1
         const val ANDROID_KEYSTORE = "AndroidKeyStore"
         const val KEY_ALIAS = "iap.biometric.samples.aes.v1"
