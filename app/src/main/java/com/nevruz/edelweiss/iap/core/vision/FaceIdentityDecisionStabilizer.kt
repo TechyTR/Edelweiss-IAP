@@ -1,20 +1,23 @@
 package com.nevruz.edelweiss.iap.core.vision
 
 /**
- * Stabilizes identity per tracked face. Temporary UNKNOWN frames caused by
- * blinks, blur or head turns do not erase a confirmed identity. A different
- * label replaces it only after consecutive face-match evidence.
+ * Stabilizes identity per tracked face. Brief UNKNOWN frames caused by blinks,
+ * blur or a quick pose change do not erase a confirmed identity. Prolonged
+ * ambiguous evidence expires the old label so a different person at the same
+ * camera position is not accidentally inherited as USER.
  */
 class FaceIdentityDecisionStabilizer(
     private val requiredFrames: Int = 2,
     private val confirmationWindowMs: Long = 800L,
+    private val unknownGraceMs: Long = 800L,
     private val trackTtlMs: Long = 2_500L
 ) {
     private data class TrackEvidence(
         var consecutiveCandidateFrames: Int,
         var lastSeenMs: Long,
         var candidateDecision: Int,
-        var confirmedDecision: Int
+        var confirmedDecision: Int,
+        var unknownSinceMs: Long = 0L
     )
 
     private val evidenceByTrack = mutableMapOf<Long, TrackEvidence>()
@@ -29,6 +32,10 @@ class FaceIdentityDecisionStabilizer(
             evidence.lastSeenMs = timestampMs
             evidence.candidateDecision = NativeIdentityEngine.DECISION_UNKNOWN
             evidence.consecutiveCandidateFrames = 0
+            if (evidence.unknownSinceMs == 0L) evidence.unknownSinceMs = timestampMs
+            if (timestampMs - evidence.unknownSinceMs > unknownGraceMs) {
+                evidence.confirmedDecision = NativeIdentityEngine.DECISION_UNKNOWN
+            }
             return evidence.confirmedDecision
         }
 
@@ -36,6 +43,7 @@ class FaceIdentityDecisionStabilizer(
             evidence.lastSeenMs = timestampMs
             evidence.candidateDecision = candidate
             evidence.consecutiveCandidateFrames = 0
+            evidence.unknownSinceMs = 0L
             return candidate
         }
 
@@ -52,6 +60,7 @@ class FaceIdentityDecisionStabilizer(
         next.candidateDecision = candidate
         next.consecutiveCandidateFrames = count
         next.lastSeenMs = timestampMs
+        next.unknownSinceMs = 0L
 
         if (count >= requiredFrames) {
             next.confirmedDecision = candidate
