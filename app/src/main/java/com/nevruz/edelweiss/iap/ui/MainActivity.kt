@@ -1,10 +1,14 @@
 package com.nevruz.edelweiss.iap.ui
 
 import android.Manifest
+import android.speech.tts.TextToSpeech
+import android.os.VibrationEffect
+import android.os.Vibrator
 import android.content.pm.PackageManager
 import android.graphics.ImageDecoder
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.camera.core.CameraSelector
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.PickVisualMediaRequest
@@ -42,10 +46,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
-import com.nevruz.edelweiss.iap.core.camera.FrontCameraPreview
+import com.nevruz.edelweiss.iap.core.camera.AdaptiveCameraPreview
 import com.nevruz.edelweiss.iap.ui.liquidglass.GlassBarItem
 import com.nevruz.edelweiss.iap.ui.liquidglass.GlassShell
 import com.nevruz.edelweiss.iap.ui.liquidglass.isGlassBlurSupported
+import com.nevruz.edelweiss.iap.core.vision.BiometricEnrollmentStore
+import com.nevruz.edelweiss.iap.core.vision.FacePoseCaptureTracker
+import com.nevruz.edelweiss.iap.core.vision.IrisTextureEngine
 import com.nevruz.edelweiss.iap.core.vision.IrisCaptureQuality
 import com.nevruz.edelweiss.iap.core.vision.IrisCaptureQualityEvaluator
 import com.nevruz.edelweiss.iap.core.vision.IrisFrameResult
@@ -126,6 +133,7 @@ class MainActivity : ComponentActivity() {
                 NativeIdentityEngine(IdentityMemoryStore(this@MainActivity))
             }
             val decisionLog = remember { DecisionLogRepository(this@MainActivity) }
+            val biometricStore = remember { BiometricEnrollmentStore(this@MainActivity) }
             var logRevision by remember { mutableIntStateOf(0) }
             val initialPage = when {
                 !identityEngine.isEnrolled -> IapPage.ONBOARDING
@@ -193,7 +201,8 @@ class MainActivity : ComponentActivity() {
                     )
                     IapPage.ONBOARDING -> IapTestScreen(
                         identityEngine = identityEngine,
-                        logRepository = decisionLog,
+                        biometricStore = biometricStore,
+logRepository = decisionLog,
                         onLogChanged = { logRevision++ },
                         onBack = {},
                         onSettings = {},
@@ -219,7 +228,8 @@ class MainActivity : ComponentActivity() {
                     ) {
                         IapTestScreen(
                             identityEngine = identityEngine,
-                            logRepository = decisionLog,
+                            biometricStore = biometricStore,
+logRepository = decisionLog,
                             onLogChanged = { logRevision++ },
                             onBack = { selectedNavigationIndex = 0; page = IapPage.HOME },
                             onSettings = { page = IapPage.SETTINGS },
@@ -266,10 +276,27 @@ class MainActivity : ComponentActivity() {
                             Text(identityResetError.orEmpty(), color = Color(0xFFFFAAA3))
                         }
                         Text(
-                            "Iris ID, yüzün 468 noktalı geometrik profilini karşılaştırır. Göz bebeği takibi, kafa açısı ve cihaz yön sensörleri ekrana bakışı tahmin eder. " +
-                                "Bu deneysel prototip doğrulanmış biyometrik güvenlik doğrulaması değildir.",
+                            "Iris ID göz dokusundan deneysel özellikler çıkarır; Face ID yüz geometrisini ve farklı baş pozlarını karşılaştırır. " +
+                                "Bu araştırma prototipi doğrulanmış biyometrik güvenlik doğrulaması değildir.",
                             color = palette.muted
                         )
+                        val irisSamplesComplete =
+                            biometricStore.irisCount(0) >= BiometricEnrollmentStore.REQUIRED_IRIS_SAMPLES &&
+                                biometricStore.irisCount(1) >= BiometricEnrollmentStore.REQUIRED_IRIS_SAMPLES
+                        val facePoseSamplesComplete = BiometricEnrollmentStore.FACE_POSE_BUCKETS.all {
+                            biometricStore.facePoseCount(it) >= BiometricEnrollmentStore.REQUIRED_POSE_SAMPLES
+                        }
+                        if (!irisSamplesComplete || !facePoseSamplesComplete) {
+                            Text(
+                                "Yüksek detaylı kayıt eksik · Sol göz ${biometricStore.irisCount(0)}/5 · Sağ göz ${biometricStore.irisCount(1)}/5 · Yüz pozları " +
+                                    BiometricEnrollmentStore.FACE_POSE_BUCKETS.sumOf { biometricStore.facePoseCount(it) } + "/45",
+                                color = Color(0xFFFFD58A)
+                            )
+                            ActionButton("Kamera kayıtlarını tamamla") {
+                                selectedNavigationIndex = 1
+                                page = IapPage.ONBOARDING
+                            }
+                        }
                         if (enrolled && !identityEngine.hasFaceIdentityProfile) {
                             ActionButton("Yüz + göz profilini yeniden oluştur") {
                                 identityResetError = null
@@ -884,6 +911,7 @@ private data class EyeOverlayMarker(
 @Composable
 private fun IapTestScreen(
     identityEngine: NativeIdentityEngine,
+    biometricStore: BiometricEnrollmentStore,
     logRepository: DecisionLogRepository,
     onLogChanged: () -> Unit,
     onBack: () -> Unit,
@@ -918,6 +946,39 @@ private fun IapTestScreen(
     var calibrationStatus by remember { mutableStateOf("Bakış kalibrasyonu yapılmadı") }
     var isImportingImages by remember { mutableStateOf(false) }
     var imageImportStatus by remember { mutableStateOf("Farklı açılardan fotoğraf ekleyebilirsin.") }
+    var cameraLensFacing by remember { mutableIntStateOf(CameraSelector.LENS_FACING_FRONT) }
+    var highResolutionCaptureRequest by remember { mutableIntStateOf(0) }
+    var captureStage by remember {
+        mutableStateOf(
+            if (biometricStore.irisCount(0) >= BiometricEnrollmentStore.REQUIRED_IRIS_SAMPLES &&
+                biometricStore.irisCount(1) >= BiometricEnrollmentStore.REQUIRED_IRIS_SAMPLES
+            ) "FACE" else "IRIS"
+        )
+    }
+    var highResolutionCaptureStatus by remember { mutableStateOf("Yüksek detaylı kayıt henüz yapılmadı.") }
+    var poseProgressRevision by remember { mutableIntStateOf(0) }
+    var screenFillAlpha by remember { mutableFloatStateOf(0f) }
+    var lastSpokenPrompt by remember { mutableStateOf("") }
+    var lastSpokenPromptAt by remember { mutableLongStateOf(0L) }
+    val poseTracker = remember(biometricStore) { FacePoseCaptureTracker(biometricStore) }
+    val stillAnalyzer = remember(context) {
+        IrisLandmarkAnalyzer(
+            context = context,
+            onResult = {},
+            onError = {},
+            runningMode = RunningMode.IMAGE
+        )
+    }
+    val speechEngine = remember(context) { TextToSpeech(context, null) }
+    LaunchedEffect(speechEngine) {
+        speechEngine.language = Locale("tr", "TR")
+    }
+    DisposableEffect(stillAnalyzer, speechEngine) {
+        onDispose {
+            stillAnalyzer.close()
+            speechEngine.shutdown()
+        }
+    }
     val enrollmentScope = rememberCoroutineScope()
     var latestCalibrationObservation by remember { mutableStateOf<FaceAttentionObservation?>(null) }
     val calibrationTargets = remember {
@@ -1025,14 +1086,19 @@ private fun IapTestScreen(
     BoxWithConstraints(Modifier.fillMaxSize().background(palette.testBackground)) {
         val viewportAspect = maxWidth.value / maxHeight.value.coerceAtLeast(1f)
         if (cameraGranted) {
-            FrontCameraPreview(
+            AdaptiveCameraPreview(
                 modifier = Modifier.fillMaxSize(),
+                lensFacing = cameraLensFacing,
+                captureRequestId = highResolutionCaptureRequest,
                 onIrisFrame = { frame: IrisFrameResult ->
                     val quality = IrisCaptureQualityEvaluator.evaluate(frame)
                     val left = frame.eyes.firstOrNull { it.side == 0 }
                     val right = frame.eyes.firstOrNull { it.side == 1 }
 
-                    val count = if (identityEngine.isCollectingEnrollment) {
+                    val shouldCollectLegacySample = !enrollmentOnly ||
+                        (captureStage == "FACE" && poseTracker.nextTarget()?.key == "front" &&
+                            identityEngine.enrollmentSampleCount < 10)
+                    val count = if (identityEngine.isCollectingEnrollment && shouldCollectLegacySample) {
                         identityEngine.collectEnrollmentFrame(frame)
                     } else identityEngine.enrollmentSampleCount
 
@@ -1195,7 +1261,40 @@ private fun IapTestScreen(
                         }
                     }.flatten()
 
+                    if (enrollmentOnly && cameraLensFacing == CameraSelector.LENS_FACING_BACK) {
+                        val spokenPrompt = if (captureStage == "IRIS") {
+                            when (quality) {
+                                IrisCaptureQuality.NO_FACE -> "Yüzünüzü arka kameranın görüş alanına getirin."
+                                IrisCaptureQuality.MULTIPLE_FACES -> "Kadrajda yalnızca bir kişi bulunsun."
+                                IrisCaptureQuality.TOO_DARK -> "Daha aydınlık bir ortama geçin."
+                                IrisCaptureQuality.BLURRY -> "Telefonu sabit tutun ve netliğin oturmasını bekleyin."
+                                IrisCaptureQuality.IRIS_TOO_SMALL -> "Gözler kamerada yeterince büyük değil. Biraz yaklaşın."
+                                else -> "Gözlerinizi kameraya yöneltin. Çekim için hazır olduğunuzda düğmeye basın."
+                            }
+                        } else {
+                            poseTracker.guidance(frame.attentionFaces.singleOrNull())
+                        }
+                        val speechNow = android.os.SystemClock.elapsedRealtime()
+                        if (spokenPrompt != lastSpokenPrompt && speechNow - lastSpokenPromptAt >= 1_400L) {
+                            lastSpokenPrompt = spokenPrompt
+                            lastSpokenPromptAt = speechNow
+                            activity.runOnUiThread {
+                                speechEngine.speak(
+                                    spokenPrompt,
+                                    TextToSpeech.QUEUE_FLUSH,
+                                    null,
+                                    "iap-enrollment-guidance"
+                                )
+                            }
+                        }
+                    }
+
                     activity.runOnUiThread {
+                        val ambientLux = sensorFusion.snapshot().ambientLux
+                        screenFillAlpha = if (
+                            enrollmentOnly && cameraLensFacing == CameraSelector.LENS_FACING_FRONT &&
+                            ambientLux != null && ambientLux < 15f
+                        ) 0.16f else 0f
                         enrollmentProgress = count
                         isCollecting = identityEngine.isCollectingEnrollment
                         frameStatus = qualityLine + " · " + attentionLine
@@ -1213,6 +1312,80 @@ private fun IapTestScreen(
                         onEnrollmentChanged(enrolled)
                         if (shouldLog) onLogChanged()
                         cameraError = null
+                    }
+                },
+                onHighResolutionCapture = { bitmap ->
+                    enrollmentScope.launch(Dispatchers.Default) {
+                        try {
+                            val stillFrame = stillAnalyzer.analyzeStillImage(bitmap)
+                            if (stillFrame == null || stillFrame.faceCount != 1) {
+                                withContext(Dispatchers.Main) {
+                                    highResolutionCaptureStatus = "Tek ve net bir yüz algılanamadı. Kamerayı yeniden hizala."
+                                }
+                            } else if (captureStage == "IRIS") {
+                                val descriptors = IrisTextureEngine.extract(bitmap, stillFrame)
+                                if (descriptors.size < 2) {
+                                    withContext(Dispatchers.Main) {
+                                        highResolutionCaptureStatus =
+                                            "İris dokusu yeterince ayrıntılı değil. Arka kameranın 1x ana lensini, mesafeyi ve ışığı kontrol et."
+                                    }
+                                } else {
+                                    val counts = biometricStore.addIrisDescriptors(descriptors)
+                                    withContext(Dispatchers.Main) {
+                                        highResolutionCaptureStatus =
+                                            "Yüksek detaylı iris örnekleri · sol ${counts.first}/5 · sağ ${counts.second}/5 · ${bitmap.width}×${bitmap.height}"
+                                        if (counts.first >= 5 && counts.second >= 5) {
+                                            captureStage = "FACE"
+                                            speechEngine.speak(
+                                                "Iris ID örnekleri alındı. Şimdi yüz açılarını kaydediyoruz.",
+                                                TextToSpeech.QUEUE_FLUSH,
+                                                null,
+                                                "iap-iris-complete"
+                                            )
+                                        }
+                                        val vibrator = context.getSystemService(Vibrator::class.java)
+                                        if (vibrator?.hasVibrator() == true) {
+                                            vibrator.vibrate(VibrationEffect.createOneShot(55L, 90))
+                                        }
+                                    }
+                                }
+                            } else {
+                                val observation = stillFrame.faceObservations.singleOrNull()?.attention
+                                val descriptor = stillFrame.faceObservations.singleOrNull()?.identityDescriptor
+                                val result = poseTracker.record(observation, descriptor)
+                                if (result.accepted && result.target.key == "front" &&
+                                    identityEngine.isCollectingEnrollment &&
+                                    identityEngine.enrollmentSampleCount < 10
+                                ) {
+                                    identityEngine.collectEnrollmentFrame(stillFrame, enforceCameraInterval = false)
+                                }
+                                withContext(Dispatchers.Main) {
+                                    poseProgressRevision++
+                                    enrollmentProgress = identityEngine.enrollmentSampleCount
+                                    highResolutionCaptureStatus = if (result.accepted) {
+                                        "${result.message} · ${bitmap.width}×${bitmap.height}"
+                                    } else result.message
+                                    if (result.accepted) {
+                                        val vibrator = context.getSystemService(Vibrator::class.java)
+                                        if (vibrator?.hasVibrator() == true) {
+                                            vibrator.vibrate(VibrationEffect.createOneShot(55L, 90))
+                                        }
+                                    }
+                                }
+                            }
+                        } catch (error: Exception) {
+                            withContext(Dispatchers.Main) {
+                                highResolutionCaptureStatus =
+                                    "Yüksek çözünürlüklü görüntü işlenemedi: ${error.localizedMessage ?: "bilinmeyen hata"}"
+                            }
+                        } finally {
+                            if (!bitmap.isRecycled) bitmap.recycle()
+                        }
+                    }
+                },
+                onCaptureError = { error ->
+                    activity.runOnUiThread {
+                        highResolutionCaptureStatus = error.localizedMessage ?: "Yüksek çözünürlüklü çekim başarısız."
                     }
                 },
                 onCameraError = { error ->
@@ -1238,6 +1411,15 @@ private fun IapTestScreen(
                     }
                 }
             }
+        }
+
+        if (screenFillAlpha > 0f) {
+            // Low-level screen fill is used only with the front camera; rear-camera
+            // capture asks the user to move to brighter ambient light instead.
+            Box(
+                Modifier.fillMaxSize()
+                    .background(Color.White.copy(alpha = screenFillAlpha))
+            )
         }
 
         // First-run setup keeps the camera visible with a compact identity header.
@@ -1368,12 +1550,73 @@ private fun IapTestScreen(
                     fontWeight = FontWeight.SemiBold
                 )
                 Text(
-                    if (!cameraGranted) "Başlamak için ön kamera izni ver."
-                    else if (enrollmentProgress >= 10) "Kayıt hazır. Devam etmek için tamamla."
-                    else "Kameraya bakarken başını yavaşça sağa, sola ve biraz yukarı-aşağı çevir. Farklı yüz açılarını kaydediyoruz.",
+                    when {
+                        !cameraGranted -> "Kamera izni vererek kayda başla."
+                        captureStage == "IRIS" -> "Aşama 1/2 · İki gözün yüksek çözünürlüklü iris dokusu ayrı ayrı kaydediliyor."
+                        else -> "Aşama 2/2 · Her yüz açısı için beş kaliteli çekim yap. Sesli yönlendirmeyi takip et."
+                    },
                     color = Color.White.copy(alpha = 0.78f),
                     style = MaterialTheme.typography.bodySmall
                 )
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    TextButton(
+                        modifier = Modifier.weight(1f),
+                        onClick = {
+                            cameraLensFacing = CameraSelector.LENS_FACING_FRONT
+                            speechEngine.speak("Ön kamera seçildi.", TextToSpeech.QUEUE_FLUSH, null, "iap-camera-mode")
+                        }
+                    ) {
+                        Text(
+                            if (cameraLensFacing == CameraSelector.LENS_FACING_FRONT) "✓ Ön kamera" else "Ön kamera",
+                            color = Color(0xFF9EDFF5)
+                        )
+                    }
+                    TextButton(
+                        modifier = Modifier.weight(1f),
+                        onClick = {
+                            cameraLensFacing = CameraSelector.LENS_FACING_BACK
+                            speechEngine.speak(
+                                "Telefonu arka kameralar size bakacak şekilde çevirin. Ekranı görmeniz gerekmez; sesli yönergeleri izleyin.",
+                                TextToSpeech.QUEUE_FLUSH,
+                                null,
+                                "iap-camera-mode"
+                            )
+                        }
+                    ) {
+                        Text(
+                            if (cameraLensFacing == CameraSelector.LENS_FACING_BACK) "✓ Arka kamera" else "Arka kamera",
+                            color = Color(0xFF9EDFF5)
+                        )
+                    }
+                }
+                Text(
+                    if (captureStage == "IRIS") {
+                        "Sol göz: ${biometricStore.irisCount(0)}/5 · Sağ göz: ${biometricStore.irisCount(1)}/5"
+                    } else {
+                        val counts = poseTracker.counts()
+                        "Yüz pozları: ${counts.values.sum()}/45 · Sıradaki: ${poseTracker.nextTarget()?.label ?: "Tamamlandı"}"
+                    },
+                    color = Color(0xFF9EDFF5),
+                    style = MaterialTheme.typography.labelMedium
+                )
+                Text(
+                    highResolutionCaptureStatus,
+                    color = Color.White.copy(alpha = 0.78f),
+                    style = MaterialTheme.typography.labelSmall,
+                    maxLines = 3
+                )
+                if (cameraGranted && (captureStage == "IRIS" || !poseTracker.isComplete())) {
+                    Button(
+                        onClick = { highResolutionCaptureRequest++ },
+                        modifier = Modifier.fillMaxWidth().height(48.dp),
+                        shape = RoundedCornerShape(16.dp)
+                    ) {
+                        Text(if (captureStage == "IRIS") "Yüksek detaylı iris çekimi" else "Bu yüz açısını çek")
+                    }
+                }
                 Box(
                     Modifier.fillMaxWidth().height(7.dp)
                         .clip(RoundedCornerShape(50))
@@ -1391,18 +1634,24 @@ private fun IapTestScreen(
                     style = MaterialTheme.typography.labelMedium
                 )
                 if (cameraGranted) {
+                    val highResolutionProfileComplete =
+                        biometricStore.irisCount(0) >= BiometricEnrollmentStore.REQUIRED_IRIS_SAMPLES &&
+                            biometricStore.irisCount(1) >= BiometricEnrollmentStore.REQUIRED_IRIS_SAMPLES &&
+                            poseTracker.isComplete()
+                    val legacyProfileReady = identityEngine.isEnrolled || identityEngine.enrollmentSampleCount >= 10
                     Button(
-                        enabled = enrollmentProgress >= 10 && !isImportingImages,
+                        enabled = highResolutionProfileComplete && legacyProfileReady && !isImportingImages,
                         onClick = {
-                            if (identityEngine.finishEnrollment()) {
+                            val identitySaved = identityEngine.isEnrolled || identityEngine.finishEnrollment()
+                            if (identitySaved) {
                                 enrolled = true
                                 isCollecting = false
                                 enrollmentProgress = 0
                                 onEnrollmentChanged(true)
-                                identityStatus = "USER · Iris ID profili kaydedildi"
+                                identityStatus = "USER · Iris ID ve Face ID kayıtları tamamlandı"
                                 onEnrollmentCompleted()
                             } else {
-                                identityStatus = "UNKNOWN · kayıt örnekleri henüz yeterli değil"
+                                identityStatus = "Face ID temel profili tamamlanamadı. Ön açıdan daha fazla kaliteli örnek al."
                             }
                         },
                         modifier = Modifier.fillMaxWidth().height(50.dp),
@@ -1439,7 +1688,7 @@ private fun IapTestScreen(
                     }
                 }
                 Text(
-                    "Yüz ve göz özellikleri cihazında işlenir. Fotoğraflar saklanmaz veya sunucuya gönderilmez.",
+                    "Fotoğraflar yalnızca bellekte işlenir; sayısal iris ve yüz örnekleri Android Keystore ile şifrelenerek cihazda tutulur. Sunucuya gönderilmez.",
                     color = Color.White.copy(alpha = 0.56f),
                     style = MaterialTheme.typography.labelSmall
                 )
