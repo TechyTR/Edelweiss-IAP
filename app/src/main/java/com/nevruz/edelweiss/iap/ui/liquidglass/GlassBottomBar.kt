@@ -151,7 +151,7 @@ private const val BAR_BULGE_DP = 6f
 private const val BAR_FLOW_SCALE = 0.004f
 
 /** 玻璃模糊半径（常量）：拖动过程中不改变，避免反复重建 RenderEffect 链。 */
-private const val BLUR_RADIUS_DP = 4f
+private const val BLUR_RADIUS_DP = 18f
 
 /** 底栏高度 + 底部外边距：页面滚动内容需在末尾预留的额外空间（可滚到底栏下方）。 */
 val GlassBarSpace = 88.dp
@@ -496,7 +496,7 @@ private fun GlassBar(
                         effects = {
                             padding = maxOf(padding, 40.dp.toPx())
                             vibrancy()
-                            blur(4.dp.toPx(), 4.dp.toPx())
+                            blur(14.dp.toPx(), 14.dp.toPx())
                             lens(
                                 refractionHeight = 24.dp.toPx(),
                                 refractionAmount = 24.dp.toPx()
