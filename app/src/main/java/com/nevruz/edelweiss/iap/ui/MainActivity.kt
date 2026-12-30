@@ -2,10 +2,12 @@ package com.nevruz.edelweiss.iap.ui
 
 import android.Manifest
 import android.content.pm.PackageManager
+import android.graphics.ImageDecoder
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -24,6 +26,7 @@ import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.runtime.*
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -46,17 +49,27 @@ import com.nevruz.edelweiss.iap.ui.liquidglass.isGlassBlurSupported
 import com.nevruz.edelweiss.iap.core.vision.IrisCaptureQuality
 import com.nevruz.edelweiss.iap.core.vision.IrisCaptureQualityEvaluator
 import com.nevruz.edelweiss.iap.core.vision.IrisFrameResult
+import com.nevruz.edelweiss.iap.core.vision.IrisLandmarkAnalyzer
+import com.google.mediapipe.tasks.vision.core.RunningMode
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import com.nevruz.edelweiss.iap.core.vision.NativeIdentityEngine
 import com.nevruz.edelweiss.iap.core.vision.DecisionLogEntry
 import com.nevruz.edelweiss.iap.core.vision.DecisionLogRepository
 import com.nevruz.edelweiss.iap.core.vision.IdentityMemoryStore
+import com.nevruz.edelweiss.iap.core.sensor.SensorFusionController
+import com.nevruz.edelweiss.iap.core.vision.GazeCalibrationEngine
+import com.nevruz.edelweiss.iap.core.vision.GazeCalibrationSample
+import com.nevruz.edelweiss.iap.core.vision.FaceIdentityDecisionStabilizer
+import com.nevruz.edelweiss.iap.core.vision.FaceAttentionObservation
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 
-private enum class IapPage { HOME, TEST, IRIS_ID, ABOUT, PRIVACY, SETTINGS, THEMES, LOG }
+private enum class IapPage { ONBOARDING, HOME, TEST, IRIS_ID, ABOUT, PRIVACY, SETTINGS, THEMES, LOG }
 
 private data class IapPalette(
     val background: Color,
@@ -114,9 +127,23 @@ class MainActivity : ComponentActivity() {
             }
             val decisionLog = remember { DecisionLogRepository(this@MainActivity) }
             var logRevision by remember { mutableIntStateOf(0) }
-            var page by remember { mutableStateOf(IapPage.HOME) }
-            var selectedNavigationIndex by remember { mutableIntStateOf(0) }
+            val initialPage = when {
+                !identityEngine.isEnrolled -> IapPage.ONBOARDING
+                !identityEngine.hasFaceIdentityProfile -> IapPage.IRIS_ID
+                else -> IapPage.HOME
+            }
+            var page by remember { mutableStateOf(initialPage) }
+            var selectedNavigationIndex by remember {
+                mutableIntStateOf(
+                    when (initialPage) {
+                        IapPage.ONBOARDING -> 1
+                        IapPage.IRIS_ID -> 2
+                        else -> 0
+                    }
+                )
+            }
             var enrolled by remember { mutableStateOf(identityEngine.isEnrolled) }
+            var identityResetError by remember { mutableStateOf<String?>(null) }
             var privacyEnabled by remember { mutableStateOf(true) }
             var visualTheme by remember {
                 mutableStateOf(
@@ -163,6 +190,20 @@ class MainActivity : ComponentActivity() {
                         onOpenCamera = { selectedNavigationIndex = 1; page = IapPage.TEST },
                         onOpenIrisId = { selectedNavigationIndex = 2; page = IapPage.IRIS_ID },
                         onOpenAbout = { selectedNavigationIndex = 3; page = IapPage.ABOUT }
+                    )
+                    IapPage.ONBOARDING -> IapTestScreen(
+                        identityEngine = identityEngine,
+                        logRepository = decisionLog,
+                        onLogChanged = { logRevision++ },
+                        onBack = {},
+                        onSettings = {},
+                        onEnrollmentChanged = { enrolled = it },
+                        enrollmentOnly = true,
+                        onEnrollmentCompleted = {
+                            enrolled = true
+                            selectedNavigationIndex = 0
+                            page = IapPage.HOME
+                        }
                     )
                     IapPage.TEST -> IapNavigationShell(
                         selectedIndex = selectedNavigationIndex,
@@ -211,17 +252,40 @@ class MainActivity : ComponentActivity() {
                             onBack = { selectedNavigationIndex = 0; page = IapPage.HOME }
                         ) {
                         Text(
-                            if (enrolled) "Bu oturumda iki göz için ayrı Iris ID profilleri kaydedildi."
-                            else "Henüz Iris ID kaydı yok.",
+                            when {
+                                enrolled && identityEngine.hasFaceIdentityProfile ->
+                                    "Yüz ve göz verilerinden oluşan kişi profili bu cihazda kayıtlı."
+                                enrolled ->
+                                    "Eski Iris ID kaydında yüz profili bulunmuyor. Yeni kişi bazlı karşılaştırma için yeniden kayıt gerekiyor."
+                                else -> "Henüz Iris ID kaydı yok."
+                            },
                             color = palette.text,
                             style = MaterialTheme.typography.titleMedium
                         )
+                        if (identityResetError != null) {
+                            Text(identityResetError.orEmpty(), color = Color(0xFFFFAAA3))
+                        }
                         Text(
                             "Kayıt ve eşleşme şu anda deneysel RGB görsel tanımlayıcıyla çalışır. " +
                                 "Bu sürüm doğrulanmış iris biyometrisi veya güvenlik kimlik doğrulaması değildir.",
                             color = palette.muted
                         )
-                        ActionButton("Test ekranında Iris ID kaydet") { page = IapPage.TEST }
+                        if (enrolled && !identityEngine.hasFaceIdentityProfile) {
+                            ActionButton("Yüz + göz profilini yeniden oluştur") {
+                                identityResetError = null
+                                if (identityEngine.clearPersistentIdentity()) {
+                                    enrolled = false
+                                    selectedNavigationIndex = 1
+                                    page = IapPage.ONBOARDING
+                                } else {
+                                    identityResetError = "Eski profil temizlenemedi. Uygulama verilerini kontrol et."
+                                }
+                            }
+                        } else {
+                            ActionButton("Test ekranında Iris ID kaydet") {
+                                page = IapPage.TEST
+                            }
+                        }
                         }
                     }
                     IapPage.ABOUT -> IapNavigationShell(
@@ -236,7 +300,6 @@ class MainActivity : ComponentActivity() {
                             onBack = { selectedNavigationIndex = 0; page = IapPage.HOME }
                         ) {
                             Text("Iris Analyzer Privacy · 0.3.0", color = palette.text, style = MaterialTheme.typography.titleMedium)
-                            Text("Geliştirici: Nevruz / Weiss2X", color = palette.secondary)
                             Text(
                                 "Iris, ön kamera görüntüsünden göz bölgelerini analiz etmeyi ve cihaz üzerinde deneysel bir Iris ID profili oluşturmayı amaçlayan bir gizlilik projesidir.",
                                 color = palette.muted
@@ -250,8 +313,18 @@ class MainActivity : ComponentActivity() {
                                 color = palette.muted
                             )
                             Text(
-                                "Açık kaynak bileşenler ve lisans bilgileri proje deposundaki THIRD_PARTY_NOTICES.md dosyasında listelenir.",
+                                "Uygulama lisansı: GNU General Public License v3.0 (GPL-3.0).",
                                 color = palette.muted
+                            )
+                            Text(
+                                "Üçüncü taraf açık kaynak bileşenlerin lisansları THIRD_PARTY_NOTICES.md dosyasında listelenmiştir.",
+                                color = palette.muted
+                            )
+                            Spacer(Modifier.height(8.dp))
+                            Text(
+                                "Developed by Nevruz",
+                                color = palette.secondary,
+                                style = MaterialTheme.typography.titleSmall
                             )
                         }
                     }
@@ -804,7 +877,8 @@ private data class EyeOverlayMarker(
     val y: Float,
     val frameWidth: Int,
     val frameHeight: Int,
-    val decision: Int
+    val decision: Int,
+    val label: String
 )
 
 @Composable
@@ -814,7 +888,9 @@ private fun IapTestScreen(
     onLogChanged: () -> Unit,
     onBack: () -> Unit,
     onSettings: () -> Unit,
-    onEnrollmentChanged: (Boolean) -> Unit
+    onEnrollmentChanged: (Boolean) -> Unit,
+    enrollmentOnly: Boolean = false,
+    onEnrollmentCompleted: () -> Unit = {}
 ) {
     val palette = LocalIapPalette.current
     val context = androidx.compose.ui.platform.LocalContext.current
@@ -831,6 +907,29 @@ private fun IapTestScreen(
     var enrollmentProgress by remember { mutableIntStateOf(identityEngine.enrollmentSampleCount) }
     var identityStatus by remember { mutableStateOf("UNKNOWN · Iris ID kaydı bekleniyor.") }
     var eyeMarkers by remember { mutableStateOf(emptyList<EyeOverlayMarker>()) }
+    var attentionStatus by remember { mutableStateOf("Dikkat analizi bekleniyor") }
+    val attentionEngine = remember { com.nevruz.edelweiss.iap.core.vision.ScreenAttentionEngine() }
+    val identityDecisionStabilizer = remember { FaceIdentityDecisionStabilizer() }
+    val sensorFusion = remember { SensorFusionController(context) }
+    val gazeCalibrationEngine = remember { GazeCalibrationEngine() }
+    var gazeCalibrationProfile by remember { mutableStateOf<GazeCalibrationEngine.Profile?>(null) }
+    var calibrationSamples by remember { mutableStateOf(emptyList<GazeCalibrationSample>()) }
+    var calibrationTargetIndex by remember { mutableIntStateOf(-1) }
+    var calibrationStatus by remember { mutableStateOf("Bakış kalibrasyonu yapılmadı") }
+    var isImportingImages by remember { mutableStateOf(false) }
+    var imageImportStatus by remember { mutableStateOf("Farklı açılardan fotoğraf ekleyebilirsin.") }
+    val enrollmentScope = rememberCoroutineScope()
+    var latestCalibrationObservation by remember { mutableStateOf<FaceAttentionObservation?>(null) }
+    val calibrationTargets = remember {
+        listOf(
+            0.5f to 0.12f, 0.12f to 0.12f, 0.5f to 0.12f, 0.88f to 0.12f,
+            0.12f to 0.40f, 0.88f to 0.40f, 0.12f to 0.68f, 0.5f to 0.68f, 0.88f to 0.68f
+        )
+    }
+    DisposableEffect(sensorFusion, cameraGranted) {
+        if (cameraGranted) sensorFusion.start()
+        onDispose { sensorFusion.stop() }
+    }
     var lastLoggedSignature by remember { mutableStateOf("") }
     var lastLoggedAt by remember { mutableLongStateOf(0L) }
     val activity = androidx.compose.ui.platform.LocalContext.current as ComponentActivity
@@ -839,6 +938,88 @@ private fun IapTestScreen(
     ) { granted ->
         cameraGranted = granted
         cameraError = if (granted) null else "Kamera izni verilmedi."
+    }
+
+    val imagePickerLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.PickMultipleVisualMedia(maxItems = 8)
+    ) { uris ->
+        if (uris.isNotEmpty() && !isImportingImages) {
+            enrollmentScope.launch {
+                isImportingImages = true
+                imageImportStatus = "Fotoğraflar analiz ediliyor…"
+                try {
+                    if (!identityEngine.isCollectingEnrollment) {
+                        identityEngine.beginEnrollment()
+                        isCollecting = true
+                        enrollmentProgress = 0
+                    }
+                    val result = withContext(Dispatchers.IO) {
+                        val acceptedFrames = mutableListOf<IrisFrameResult>()
+                        var skipped = 0
+                        val stillAnalyzer = IrisLandmarkAnalyzer(
+                            context = context,
+                            onResult = {},
+                            onError = {},
+                            runningMode = RunningMode.IMAGE
+                        )
+                        try {
+                            uris.forEach { uri ->
+                                var bitmap: android.graphics.Bitmap? = null
+                                try {
+                                    val source = ImageDecoder.createSource(context.contentResolver, uri)
+                                    bitmap = ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
+                                        decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+                                        val scale = minOf(
+                                            1f,
+                                            1600f / maxOf(info.size.width, info.size.height).toFloat()
+                                        )
+                                        decoder.setTargetSize(
+                                            (info.size.width * scale).toInt().coerceAtLeast(1),
+                                            (info.size.height * scale).toInt().coerceAtLeast(1)
+                                        )
+                                    }
+                                    val frame = stillAnalyzer.analyzeStillImage(bitmap)
+                                    if (frame != null && frame.faceCount == 1) {
+                                        acceptedFrames += frame
+                                    } else {
+                                        skipped++
+                                    }
+                                } catch (_: Exception) {
+                                    skipped++
+                                } finally {
+                                    bitmap?.recycle()
+                                }
+                            }
+                        } finally {
+                            stillAnalyzer.close()
+                        }
+                        acceptedFrames to skipped
+                    }
+                    val before = identityEngine.enrollmentSampleCount
+                    result.first.forEach { frame ->
+                        identityEngine.collectEnrollmentFrame(frame, enforceCameraInterval = false)
+                    }
+                    enrollmentProgress = identityEngine.enrollmentSampleCount
+                    val added = enrollmentProgress - before
+                    imageImportStatus = "$added kaliteli fotoğraf örneği eklendi · ${result.second} fotoğraf atlandı"
+                } catch (error: Exception) {
+                    imageImportStatus = "Fotoğraf analizi başarısız: ${error.localizedMessage ?: "bilinmeyen hata"}"
+                } finally {
+                    isImportingImages = false
+                }
+            }
+        }
+    }
+    LaunchedEffect(Unit) {
+        if (!cameraGranted) permissionLauncher.launch(Manifest.permission.CAMERA)
+    }
+    LaunchedEffect(cameraGranted, enrolled) {
+        if (cameraGranted && !enrolled && !identityEngine.isCollectingEnrollment) {
+            identityEngine.beginEnrollment()
+            isCollecting = true
+            enrollmentProgress = 0
+            identityStatus = "Iris ID kaydı başladı · kaliteli göz örnekleri bekleniyor"
+        }
     }
 
     BoxWithConstraints(Modifier.fillMaxSize().background(palette.testBackground)) {
@@ -856,6 +1037,47 @@ private fun IapTestScreen(
                     } else identityEngine.enrollmentSampleCount
 
                     val evaluation = identityEngine.evaluate(frame)
+                    val faceIdentityCandidates = frame.faceObservations.map { observation ->
+                        identityEngine.evaluateFaceIdentity(
+                            observation.eyes,
+                            frame.frameWidth,
+                            frame.frameHeight,
+                            observation.identityDescriptor
+                        )
+                    }
+                    val verifiedOwnerIndex = faceIdentityCandidates.indexOfFirst {
+                        it == NativeIdentityEngine.DECISION_USER
+                    }.takeIf { it >= 0 }
+                    val frameTimestampMs = android.os.SystemClock.elapsedRealtime()
+                    val attention = attentionEngine.process(
+                        faces = frame.attentionFaces,
+                        timestampMs = frameTimestampMs,
+                        directlyVerifiedOwnerIndex = verifiedOwnerIndex,
+                        sensorSnapshot = sensorFusion.snapshot(),
+                        calibrationProfile = gazeCalibrationProfile
+                    )
+                    val sideGazeCount = attention.people.count {
+                        it.state == com.nevruz.edelweiss.iap.core.vision.AttentionState.LOOKING &&
+                            it.gazeMode == com.nevruz.edelweiss.iap.core.vision.GazeMode.SIDE
+                    }
+                    val sensorState = sensorFusion.snapshot()
+                    val sensorLabel = when {
+                        sensorState.isMoving -> " · telefon hareketli"
+                        sensorState.lightSampleAgeMs <= 10_000L &&
+                            sensorState.ambientLux != null && sensorState.ambientLux < 8f -> " · düşük ortam ışığı"
+                        sensorState.isNearObject -> " · yakınlık uyarısı"
+                        else -> ""
+                    }
+                    val attentionLine = when {
+                        attention.people.isEmpty() -> "Dikkat: yüz algılanmadı" 
+                        attention.ownerTrackId == null && attention.unassignedLooking > 0 ->
+                            "Dikkat: ekrana yönelen kişi var · kullanıcı henüz doğrulanmadı"
+                        attention.otherPeopleLooking > 0 ->
+                            "Gizlilik: başka kişi ekrana yöneliyor"
+                        attention.ownerTrackId == null ->
+                            "Dikkat: kişi takibi · kullanıcı doğrulaması bekleniyor"
+                        else -> "Dikkat: " + attention.people.size + " kişi · diğer bakış: yok"
+                    } + (if (sideGazeCount > 0) " · yan bakış: " + sideGazeCount else "") + sensorLabel
                     val label = when (evaluation.decision) {
                         NativeIdentityEngine.DECISION_USER -> "USER · deneysel göz eşleşmesi"
                         NativeIdentityEngine.DECISION_STRANGER -> "STRANGER · eşleşmeyen göz profili"
@@ -904,20 +1126,55 @@ private fun IapTestScreen(
                         " · Sol kalite: " + leftQuality +
                         " · Sağ kalite: " + rightQuality
 
-                    val markers = frame.eyes.map { eye ->
-                        EyeOverlayMarker(
-                            x = eye.x,
-                            y = eye.y,
-                            frameWidth = frame.frameWidth,
-                            frameHeight = frame.frameHeight,
-                            decision = if (eye.side == 0) evaluation.leftDecision else evaluation.rightDecision
-                        )
-                    }
+                    // Decide once per tracked person; all eye markers for that
+                    // person receive the same fused eye+face result. If iris landmarks
+                    // are absent, keep a label at the estimated eye line.
+                    val markers = frame.faceObservations.mapIndexed { index, observation ->
+                        val trackId = attention.people.firstOrNull { it.faceIndex == index }?.trackId
+                        val candidate = faceIdentityCandidates.getOrNull(index)
+                            ?: NativeIdentityEngine.DECISION_UNKNOWN
+                        val decision = if (trackId == null) {
+                            NativeIdentityEngine.DECISION_UNKNOWN
+                        } else {
+                            identityDecisionStabilizer.update(trackId, candidate, frameTimestampMs)
+                        }
+                        val identityLabel = when (decision) {
+                            NativeIdentityEngine.DECISION_USER -> "USER"
+                            NativeIdentityEngine.DECISION_STRANGER -> "STRANGER"
+                            else -> "UNKNOWN"
+                        }
+                        if (observation.eyes.isNotEmpty()) {
+                            observation.eyes.map { eye ->
+                                EyeOverlayMarker(
+                                    x = eye.x,
+                                    y = eye.y,
+                                    frameWidth = frame.frameWidth,
+                                    frameHeight = frame.frameHeight,
+                                    decision = decision,
+                                    label = identityLabel
+                                )
+                            }
+                        } else {
+                            listOf(
+                                EyeOverlayMarker(
+                                    x = observation.attention.centerX,
+                                    y = (observation.attention.centerY -
+                                        observation.attention.height * 0.18f).coerceIn(0f, 1f),
+                                    frameWidth = frame.frameWidth,
+                                    frameHeight = frame.frameHeight,
+                                    decision = decision,
+                                    label = identityLabel
+                                )
+                            )
+                        }
+                    }.flatten()
 
                     activity.runOnUiThread {
                         enrollmentProgress = count
                         isCollecting = identityEngine.isCollectingEnrollment
-                        frameStatus = qualityLine
+                        frameStatus = qualityLine + " · " + attentionLine
+                        latestCalibrationObservation = frame.attentionFaces.singleOrNull()
+                        attentionStatus = attentionLine
                         identityStatus = if (isCollecting) {
                             if (count >= 10) {
                                 "KAYIT HAZIR · " + count + " örnek"
@@ -946,7 +1203,7 @@ private fun IapTestScreen(
                     modifier = Modifier.padding(28.dp)
                 ) {
                     Text(
-                        "Göz analizi için ön kamera izni gerekiyor.",
+                        if (enrollmentOnly) "Iris ID kurulumu için ön kamera izni gerekiyor." else "Göz analizi için ön kamera izni gerekiyor.",
                         color = palette.text,
                         style = MaterialTheme.typography.titleMedium
                     )
@@ -957,25 +1214,27 @@ private fun IapTestScreen(
             }
         }
 
-        // Üst durum göstergesi: kamera görüntüsünü kapatmadan küçük bir HUD olarak kalır.
+        // First-run setup keeps the camera visible with a compact identity header.
         Row(
             Modifier.align(Alignment.TopCenter).fillMaxWidth()
                 .padding(horizontal = 16.dp, vertical = 12.dp)
                 .clip(RoundedCornerShape(18.dp))
                 .background(Color(0xCC111820))
                 .border(1.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(18.dp))
-                .padding(start = 14.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
+                .padding(horizontal = 14.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
-                    if (cameraGranted) "IRIS · CANLI ANALİZ" else "IRIS · KAMERA BEKLENİYOR",
+                    if (enrollmentOnly) "IRIS ID · İLK KURULUM"
+                    else if (cameraGranted) "IAP · ÇOKLU KİŞİ ANALİZİ" else "IAP · KAMERA BEKLENİYOR",
                     color = Color.White,
                     style = MaterialTheme.typography.labelLarge
                 )
                 Text(
-                    if (cameraGranted) identityStatus else "UNKNOWN · kamera başlatılmadı",
-                    color = when {
+                    if (enrollmentOnly) "Bu cihazın sahibini tanımla"
+                    else if (cameraGranted) attentionStatus else "UNKNOWN · kamera başlatılmadı",
+                    color = if (enrollmentOnly) Color(0xFF9EDFF5) else when {
                         identityStatus.startsWith("USER") -> Color(0xFF8CE6A8)
                         identityStatus.startsWith("STRANGER") -> Color(0xFFFF9A90)
                         else -> Color(0xFFFFD58A)
@@ -984,11 +1243,31 @@ private fun IapTestScreen(
                     maxLines = 1
                 )
             }
-            IconButton(onClick = onSettings) {
-                Icon(Icons.Rounded.Settings, contentDescription = "Ayarlar", tint = Color.White)
+            if (enrollmentOnly) {
+                Text(
+                    "${enrollmentProgress.coerceAtMost(10)}/10",
+                    color = Color.White,
+                    style = MaterialTheme.typography.labelLarge
+                )
+            } else {
+                IconButton(onClick = onSettings) {
+                    Icon(Icons.Rounded.Settings, contentDescription = "Ayarlar", tint = Color.White)
+                }
             }
         }
 
+        if (!enrollmentOnly && calibrationTargetIndex in calibrationTargets.indices) {
+            val target = calibrationTargets[calibrationTargetIndex]
+            Box(
+                Modifier.offset(
+                    x = (maxWidth * target.first - 14.dp).coerceIn(0.dp, maxWidth - 28.dp),
+                    y = (maxHeight * target.second - 14.dp).coerceIn(0.dp, maxHeight - 28.dp)
+                ).size(28.dp).border(3.dp, Color(0xFF7CE7FF), CircleShape)
+                    .background(Color(0x557CE7FF), CircleShape)
+            )
+        }
+
+        if (!enrollmentOnly) {
         // Her iris noktasının hemen üzerinde kendi USER / STRANGER / UNKNOWN etiketi.
         eyeMarkers.forEach { marker ->
             val imageAspect = marker.frameWidth.toFloat() /
@@ -1018,7 +1297,7 @@ private fun IapTestScreen(
                 verticalArrangement = Arrangement.spacedBy(5.dp)
             ) {
                 Text(
-                    decisionText,
+                    marker.label,
                     modifier = Modifier.clip(RoundedCornerShape(50))
                         .background(Color(0xDD101820))
                         .border(1.dp, markerColor.copy(alpha = 0.85f), RoundedCornerShape(50))
@@ -1032,6 +1311,8 @@ private fun IapTestScreen(
             }
         }
 
+        }
+
         cameraError?.let {
             Text(
                 it,
@@ -1043,11 +1324,113 @@ private fun IapTestScreen(
             )
         }
 
+        if (enrollmentOnly) {
+            Column(
+                Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 18.dp)
+                    .clip(RoundedCornerShape(24.dp))
+                    .background(Color(0xE6111820))
+                    .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(24.dp))
+                    .padding(horizontal = 20.dp, vertical = 18.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text(
+                    "Iris ID'ni oluştur",
+                    color = Color.White,
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Text(
+                    if (!cameraGranted) "Başlamak için ön kamera izni ver."
+                    else if (enrollmentProgress >= 10) "Kayıt hazır. Devam etmek için tamamla."
+                    else "Telefonu göz hizasında tut ve kameraya bak. Başını hafifçe sağa ve sola çevir.",
+                    color = Color.White.copy(alpha = 0.78f),
+                    style = MaterialTheme.typography.bodySmall
+                )
+                Box(
+                    Modifier.fillMaxWidth().height(7.dp)
+                        .clip(RoundedCornerShape(50))
+                        .background(Color.White.copy(alpha = 0.16f))
+                ) {
+                    Box(
+                        Modifier.fillMaxWidth((enrollmentProgress / 10f).coerceIn(0f, 1f))
+                            .fillMaxHeight()
+                            .background(Color(0xFF7DD9FF))
+                    )
+                }
+                Text(
+                    "${enrollmentProgress.coerceAtMost(10)} / 10 göz örneği",
+                    color = Color(0xFF9EDFF5),
+                    style = MaterialTheme.typography.labelMedium
+                )
+                if (cameraGranted) {
+                    Button(
+                        enabled = enrollmentProgress >= 10 && !isImportingImages,
+                        onClick = {
+                            if (identityEngine.finishEnrollment()) {
+                                enrolled = true
+                                isCollecting = false
+                                enrollmentProgress = 0
+                                onEnrollmentChanged(true)
+                                identityStatus = "USER · Iris ID profili kaydedildi"
+                                onEnrollmentCompleted()
+                            } else {
+                                identityStatus = "UNKNOWN · kayıt örnekleri henüz yeterli değil"
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth().height(50.dp),
+                        shape = RoundedCornerShape(16.dp)
+                    ) {
+                        Text("Kaydı tamamla")
+                    }
+                    TextButton(
+                        enabled = !isImportingImages,
+                        onClick = {
+                            imagePickerLauncher.launch(
+                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                            )
+                        }
+                    ) {
+                        Text(
+                            if (isImportingImages) "Fotoğraflar işleniyor…" else "Farklı açılardan fotoğraf ekle",
+                            color = Color(0xFF9EDFF5)
+                        )
+                    }
+                    Text(
+                        imageImportStatus,
+                        color = Color.White.copy(alpha = 0.62f),
+                        style = MaterialTheme.typography.labelSmall,
+                        maxLines = 2
+                    )
+                } else {
+                    Button(
+                        onClick = { permissionLauncher.launch(Manifest.permission.CAMERA) },
+                        modifier = Modifier.fillMaxWidth().height(50.dp),
+                        shape = RoundedCornerShape(16.dp)
+                    ) {
+                        Text("Kamera izni ver")
+                    }
+                }
+                Text(
+                    "Göz verileri cihazında işlenir. Fotoğraflar uygulamada saklanmaz veya sunucuya gönderilmez.",
+                    color = Color.White.copy(alpha = 0.56f),
+                    style = MaterialTheme.typography.labelSmall
+                )
+                if (cameraError != null) {
+                    Text(
+                        cameraError.orEmpty(),
+                        color = Color(0xFFFFAAA3),
+                        style = MaterialTheme.typography.labelSmall
+                    )
+                }
+            }
+        } else {
         // Alt kontrol kartı kompakt tutulur; kamera arka planda tam ekran kalır.
         Column(
             Modifier.align(Alignment.BottomCenter).fillMaxWidth()
                 .padding(horizontal = 14.dp)
-                .padding(bottom = 100.dp)
+                .padding(bottom = if (calibrationTargetIndex in calibrationTargets.indices) 24.dp else 100.dp)
                 .clip(RoundedCornerShape(22.dp))
                 .background(Color(0xDD111820))
                 .border(1.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(22.dp))
@@ -1088,7 +1471,11 @@ private fun IapTestScreen(
                     }
                 } else {
                     Text(
-                        "Iris ID etkin · iki göz ayrı ayrı izleniyor",
+                        if (identityEngine.hasFaceIdentityProfile) {
+                            "Kişi bazlı yüz + göz karşılaştırması etkin"
+                        } else {
+                            "Eski profil · yüz verisi yok · yeniden kayıt gerekli"
+                        },
                         color = Color.White,
                         style = MaterialTheme.typography.labelMedium
                     )
@@ -1105,7 +1492,71 @@ private fun IapTestScreen(
                     style = MaterialTheme.typography.labelSmall,
                     maxLines = 1
                 )
+                Text(
+                    if (calibrationTargetIndex in calibrationTargets.indices) {
+                        "Kalibrasyon noktası " + (calibrationTargetIndex + 1) + "/9 · hedefe bakıp örnek kaydet"
+                    } else calibrationStatus,
+                    color = Color(0xFF9EDFF5),
+                    style = MaterialTheme.typography.labelSmall,
+                    maxLines = 2
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextButton(onClick = {
+                        calibrationSamples = emptyList()
+                        calibrationTargetIndex = 0
+                        gazeCalibrationProfile = null
+                        calibrationStatus = "Kalibrasyon başladı · 9 hedef"
+                    }) {
+                        Text("Bakış kalibrasyonu", color = Color(0xFF9EDFF5))
+                    }
+                    if (calibrationTargetIndex in calibrationTargets.indices) {
+                        TextButton(onClick = {
+                            val observation = latestCalibrationObservation
+                            val horizontal = listOfNotNull(
+                                observation?.leftEyeHorizontalOffset,
+                                observation?.rightEyeHorizontalOffset
+                            )
+                            val vertical = listOfNotNull(
+                                observation?.leftEyeVerticalOffset,
+                                observation?.rightEyeVerticalOffset
+                            )
+                            if (observation == null || horizontal.isEmpty() || vertical.isEmpty()) {
+                                calibrationStatus = "Göz verisi yetersiz · yüzü kameraya çevir"
+                            } else {
+                                val target = calibrationTargets[calibrationTargetIndex]
+                                val sample = GazeCalibrationSample(
+                                    headYawProxy = observation.headYawProxy.toDouble(),
+                                    headPitchProxy = observation.headPitchProxy.toDouble(),
+                                    eyeHorizontalOffset = horizontal.average().toDouble(),
+                                    eyeVerticalOffset = vertical.average().toDouble(),
+                                    targetX = target.first.toDouble(),
+                                    targetY = target.second.toDouble()
+                                )
+                                calibrationSamples = calibrationSamples + sample
+                                val next = calibrationTargetIndex + 1
+                                if (next >= calibrationTargets.size) {
+                                    val fitted = gazeCalibrationEngine.fit(calibrationSamples)
+                                    if (fitted != null) {
+                                        gazeCalibrationProfile = fitted
+                                        calibrationTargetIndex = -1
+                                        calibrationStatus = "Kalibrasyon tamamlandı · RMS " +
+                                            String.format(Locale.US, "%.3f", fitted.residualRms)
+                                    } else {
+                                        calibrationTargetIndex = -1
+                                        calibrationStatus = "Kalibrasyon başarısız · örnekleri yenileyip tekrar dene"
+                                    }
+                                } else {
+                                    calibrationTargetIndex = next
+                                    calibrationStatus = "Örnek kaydedildi · " + (next + 1) + "/9"
+                                }
+                            }
+                        }) {
+                            Text("Örnek kaydet", color = Color.White)
+                        }
+                    }
+                }
                 TextButton(onClick = {
+                    calibrationTargetIndex = -1
                     cameraGranted = false
                     eyeMarkers = emptyList()
                     frameStatus = "Kamera durduruldu."
@@ -1119,6 +1570,55 @@ private fun IapTestScreen(
                     permissionLauncher.launch(Manifest.permission.CAMERA)
                 }
             }
+                if (!enrolled) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(Color(0x332FA8D8))
+                            .border(1.dp, Color(0x557CCFEA), RoundedCornerShape(14.dp))
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(9.dp),
+                        verticalAlignment = Alignment.Top
+                    ) {
+                        Icon(
+                            Icons.Rounded.Info,
+                            contentDescription = null,
+                            tint = Color(0xFF9EDFF5),
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Text(
+                            "Seçtiğiniz görseller yalnızca telefonunuzda analiz edilir. Gerekli göz verileri çıkarıldıktan sonra uygulamadaki geçici görüntü verileri bellekten serbest bırakılır. Fotoğraflar kopyalanmaz, uygulamada saklanmaz veya sunucuya gönderilmez; orijinal fotoğraflar galerinizde kalır.",
+                            color = Color.White.copy(alpha = 0.86f),
+                            style = MaterialTheme.typography.labelSmall
+                        )
+                    }
+                    TextButton(
+                        enabled = !isImportingImages,
+                        onClick = {
+                            imagePickerLauncher.launch(
+                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                            )
+                        }
+                    ) {
+                        Text(
+                            if (isImportingImages) "Fotoğraflar işleniyor…" else "Farklı açılardan fotoğraf ekle",
+                            color = Color(0xFF9EDFF5)
+                        )
+                    }
+                    Text(
+                        imageImportStatus,
+                        color = Color.White.copy(alpha = 0.72f),
+                        style = MaterialTheme.typography.labelSmall,
+                        maxLines = 2
+                    )
+                    Text(
+                        "Önden, hafif sağ/sol ve hafif yukarı/aşağı açılardan; iki gözün de net göründüğü fotoğrafları seç.",
+                        color = Color.White.copy(alpha = 0.58f),
+                        style = MaterialTheme.typography.labelSmall,
+                        maxLines = 2
+                    )
+                }
+        }
         }
     }
 }

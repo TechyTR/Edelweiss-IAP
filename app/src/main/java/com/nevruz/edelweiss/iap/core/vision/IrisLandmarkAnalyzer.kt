@@ -26,6 +26,7 @@ data class IrisEyePoint(
     val contrastStdDev: Float = 0f,
     val sharpnessScore: Float = 0f,
     val clippedFraction: Float = 0f,
+    val chromaticFeatures: EyeChromaticFeatures? = null,
     // 0 = image-left eye, 1 = image-right eye. Keeps a lone visible eye
     // assigned to its own profile instead of shifting it into the other side.
     val side: Int = if (x < 0.5f) 0 else 1
@@ -54,6 +55,31 @@ data class FaceSupportGeometry(
     }
 }
 
+data class FaceAttentionObservation(
+    val centerX: Float,
+    val centerY: Float,
+    val width: Float,
+    val height: Float,
+    // Geometric proxies, not calibrated gaze angles.
+    val headYawProxy: Float,
+    val headPitchProxy: Float,
+    val leftEyeHorizontalOffset: Float?,
+    val rightEyeHorizontalOffset: Float?,
+    val leftEyeVerticalOffset: Float?,
+    val rightEyeVerticalOffset: Float?,
+    val leftEyeVisibility: Float? = null,
+    val rightEyeVisibility: Float? = null,
+    val leftEyeChromaticConfidence: Float? = null,
+    val rightEyeChromaticConfidence: Float? = null
+)
+
+data class FaceIrisObservation(
+    val attention: FaceAttentionObservation,
+    val eyes: List<IrisEyePoint>,
+    val faceSupport: FaceSupportGeometry?,
+    val identityDescriptor: FloatArray? = null
+)
+
 data class IrisFrameResult(
     // Sorted by image X coordinate: eyes[0] is image-left, eyes[1] image-right.
     // Each side keeps its own descriptor and image-quality measurements.
@@ -65,7 +91,11 @@ data class IrisFrameResult(
     val lumaQualityScore: Float,
     val singleEyeMode: Boolean = false,
     val lumaStdDev: Float = 0f,
-    val faceSupport: FaceSupportGeometry? = null
+    val faceSupport: FaceSupportGeometry? = null,
+    val attentionFaces: List<FaceAttentionObservation> = emptyList(),
+    // Face-scoped eye descriptors preserve the association between each face
+    // and its own eye pair. Never infer another person's identity from eyes[0].
+    val faceObservations: List<FaceIrisObservation> = emptyList()
 )
 
 private data class LumaStats(val mean: Int, val standardDeviation: Float)
@@ -86,7 +116,8 @@ private data class EyeRegionStats(
 class IrisLandmarkAnalyzer(
     context: Context,
     private val onResult: (IrisFrameResult) -> Unit,
-    private val onError: (Exception) -> Unit
+    private val onError: (Exception) -> Unit,
+    private val runningMode: RunningMode = RunningMode.VIDEO
 ) : ImageAnalysis.Analyzer {
 
     private val landmarker: FaceLandmarker
@@ -105,7 +136,7 @@ class IrisLandmarkAnalyzer(
         }
         val options = FaceLandmarker.FaceLandmarkerOptions.builder()
             .setBaseOptions(BaseOptions.builder().setModelAssetPath("face_landmarker.task").build())
-            .setRunningMode(RunningMode.VIDEO)
+            .setRunningMode(runningMode)
             .setNumFaces(MAX_DETECTED_FACES)
             .setMinFaceDetectionConfidence(0.55f)
             .setMinFacePresenceConfidence(0.55f)
@@ -140,15 +171,28 @@ class IrisLandmarkAnalyzer(
             try {
                 val result = landmarker.detectForVideo(mpImage, timestamp)
                 val faces = result.faceLandmarks()
-                val face = faces.firstOrNull()
-                val eyes = if (faces.size == 1 && face != null && face.size >= 478) {
-                    listOfNotNull(
-                        irisPoint(face, 468, 469, 471, bitmap),
-                        irisPoint(face, 473, 474, 476, bitmap)
-                    ).sortedBy { it.x }
-                } else {
-                    emptyList()
+                val face = faces.singleOrNull()
+                // Extract a separate eye pair and attention observation for each
+                // detected face. Enrollment remains deliberately single-person.
+                val faceObservations = faces.mapNotNull { landmarks ->
+                    val attention = extractAttentionObservation(landmarks, bitmap) ?: return@mapNotNull null
+                    val faceEyes = if (landmarks.size >= 478) {
+                        listOfNotNull(
+                            irisPoint(landmarks, 468, 469, 471, bitmap, intArrayOf(33, 160, 158, 133, 153, 144)),
+                            irisPoint(landmarks, 473, 474, 476, bitmap, intArrayOf(362, 387, 385, 263, 373, 380))
+                        ).sortedBy { it.x }
+                    } else emptyList()
+                    FaceIrisObservation(
+                        attention,
+                        faceEyes,
+                        extractFaceSupport(landmarks),
+                        FaceShapeDescriptor.extract(
+                            landmarks.map { FaceLandmarkPoint(it.x(), it.y(), it.z()) }
+                        )
+                    )
                 }
+                val attentionFaces = faceObservations.map { it.attention }
+                val eyes = faceObservations.singleOrNull()?.eyes ?: emptyList()
 
                 val luma = measureLuma(imageProxy)
                 val eyeQuality = if (eyes.isEmpty()) 0f else eyes.map { it.qualityScore }.average().toFloat()
@@ -165,7 +209,9 @@ class IrisLandmarkAnalyzer(
                             lumaQualityScore = eyeQuality,
                             singleEyeMode = eyes.size == 1,
                             lumaStdDev = luma.standardDeviation,
-                            faceSupport = if (faces.size == 1) face?.let { extractFaceSupport(it) } else null
+                            faceSupport = face?.let { extractFaceSupport(it) },
+                            attentionFaces = attentionFaces,
+                            faceObservations = faceObservations
                         )
                     )
                 }
@@ -178,6 +224,160 @@ class IrisLandmarkAnalyzer(
             bitmap?.recycle()
             imageProxy.close()
         }
+    }
+
+    /**
+     * Runs one gallery bitmap through an IMAGE-mode FaceLandmarker instance.
+     * The caller owns the bitmap and must recycle it after this call. Only
+     * numeric eye descriptors are returned; the source image is never stored.
+     */
+    @Synchronized
+    fun analyzeStillImage(bitmap: Bitmap): IrisFrameResult? {
+        if (runningMode != RunningMode.IMAGE || closed ||
+            bitmap.width < 64 || bitmap.height < 64
+        ) return null
+
+        val mpImage = BitmapImageBuilder(bitmap).build()
+        try {
+            val result = landmarker.detect(mpImage)
+            val faces = result.faceLandmarks()
+            val faceObservations = faces.mapNotNull { landmarks ->
+                val attention = extractAttentionObservation(landmarks, bitmap)
+                    ?: return@mapNotNull null
+                val faceEyes = if (landmarks.size >= 478) {
+                    listOfNotNull(
+                        irisPoint(landmarks, 468, 469, 471, bitmap, intArrayOf(33, 160, 158, 133, 153, 144)),
+                        irisPoint(landmarks, 473, 474, 476, bitmap, intArrayOf(362, 387, 385, 263, 373, 380))
+                    ).sortedBy { it.x }
+                } else emptyList()
+                FaceIrisObservation(
+                        attention,
+                        faceEyes,
+                        extractFaceSupport(landmarks),
+                        FaceShapeDescriptor.extract(
+                            landmarks.map { FaceLandmarkPoint(it.x(), it.y(), it.z()) }
+                        )
+                    )
+            }
+            val face = faces.singleOrNull()
+            val eyes = faceObservations.singleOrNull()?.eyes ?: emptyList()
+            val luma = measureLuma(bitmap)
+            val quality = if (eyes.isEmpty()) 0f else eyes.map { it.qualityScore }.average().toFloat()
+            return IrisFrameResult(
+                eyes = eyes,
+                faceCount = faces.size,
+                frameWidth = bitmap.width,
+                frameHeight = bitmap.height,
+                averageLuma = luma.mean,
+                lumaQualityScore = quality,
+                singleEyeMode = eyes.size == 1,
+                lumaStdDev = luma.standardDeviation,
+                faceSupport = face?.let { extractFaceSupport(it) },
+                attentionFaces = faceObservations.map { it.attention },
+                faceObservations = faceObservations
+            )
+        } finally {
+            mpImage.close()
+        }
+    }
+
+    /**
+     * Extracts face/head and eye-direction cues for every detected face.
+     * These are camera-relative proxies, not screen-gaze decisions. Calibration
+     * and temporal tracking are applied by ScreenAttentionEngine.
+     */
+    private fun extractAttentionObservation(
+        landmarks: List<NormalizedLandmark>,
+        bitmap: Bitmap
+    ): FaceAttentionObservation? {
+        if (landmarks.size < 468) return null
+        fun point(index: Int): Pair<Float, Float>? {
+            val item = landmarks.getOrNull(index) ?: return null
+            val x = item.x()
+            val y = item.y()
+            return if (x.isFinite() && y.isFinite()) x to y else null
+        }
+        val points = landmarks.mapNotNull { item ->
+            val x = item.x()
+            val y = item.y()
+            if (x.isFinite() && y.isFinite()) x to y else null
+        }
+        if (points.size < 20) return null
+        val minX = points.minOf { it.first }
+        val maxX = points.maxOf { it.first }
+        val minY = points.minOf { it.second }
+        val maxY = points.maxOf { it.second }
+        val faceWidth = maxX - minX
+        val faceHeight = maxY - minY
+        if (faceWidth < 0.025f || faceHeight < 0.025f) return null
+
+        val nose = point(1) ?: return null
+        val eyeOuterA = point(33) ?: return null
+        val eyeOuterB = point(263) ?: return null
+        val eyeCenterX = (eyeOuterA.first + eyeOuterB.first) * 0.5f
+        val eyeCenterY = (eyeOuterA.second + eyeOuterB.second) * 0.5f
+
+        fun horizontalOffset(irisIndex: Int, cornerA: Int, cornerB: Int): Float? {
+            val iris = point(irisIndex) ?: return null
+            val a = point(cornerA) ?: return null
+            val b = point(cornerB) ?: return null
+            val width = kotlin.math.abs(b.first - a.first)
+            if (width < 0.008f) return null
+            return ((iris.first - (a.first + b.first) * 0.5f) / width)
+                .coerceIn(-0.75f, 0.75f)
+        }
+        fun verticalOffset(irisIndex: Int, upperIndex: Int, lowerIndex: Int): Float? {
+            val iris = point(irisIndex) ?: return null
+            val upper = point(upperIndex) ?: return null
+            val lower = point(lowerIndex) ?: return null
+            val height = kotlin.math.abs(lower.second - upper.second)
+            if (height < 0.004f) return null
+            return ((iris.second - minOf(upper.second, lower.second)) / height)
+                .coerceIn(-0.5f, 1.5f)
+        }
+
+        fun eyeVisibility(upper: Int, lower: Int, cornerA: Int, cornerB: Int): Float? {
+            val u = point(upper) ?: return null
+            val l = point(lower) ?: return null
+            val a = point(cornerA) ?: return null
+            val b = point(cornerB) ?: return null
+            val eyeWidth = hypot(b.first - a.first, b.second - a.second)
+            if (eyeWidth < 0.006f) return null
+            val aperture = hypot(l.first - u.first, l.second - u.second) / eyeWidth
+            // Visibility proxy only. It is not a blink or gaze classifier.
+            return ((aperture - 0.025f) / 0.22f).coerceIn(0f, 1f)
+        }
+        fun chromaticConfidence(centerIndex: Int, contour: IntArray): Float? {
+            if (landmarks.size < 478) return null
+            val a = landmarks.getOrNull(if (centerIndex == 468) 469 else 474) ?: return null
+            val b = landmarks.getOrNull(if (centerIndex == 468) 471 else 476) ?: return null
+            val diameter = hypot(
+                (a.x() - b.x()) * bitmap.width,
+                (a.y() - b.y()) * bitmap.height
+            )
+            return EyeChromaticAnalyzer.analyze(
+                bitmap, landmarks, contour, centerIndex, diameter
+            )?.confidence
+        }
+        val leftContour = intArrayOf(33, 160, 158, 133, 153, 144)
+        val rightContour = intArrayOf(362, 387, 385, 263, 373, 380)
+
+        return FaceAttentionObservation(
+            centerX = (minX + maxX) * 0.5f,
+            centerY = (minY + maxY) * 0.5f,
+            width = faceWidth,
+            height = faceHeight,
+            headYawProxy = ((nose.first - eyeCenterX) / faceWidth).coerceIn(-0.5f, 0.5f),
+            headPitchProxy = ((nose.second - eyeCenterY) / faceHeight).coerceIn(-0.2f, 0.8f),
+            leftEyeHorizontalOffset = horizontalOffset(468, 33, 133),
+            rightEyeHorizontalOffset = horizontalOffset(473, 362, 263),
+            leftEyeVerticalOffset = verticalOffset(468, 159, 145),
+            rightEyeVerticalOffset = verticalOffset(473, 386, 374),
+            leftEyeVisibility = eyeVisibility(159, 145, 33, 133),
+            rightEyeVisibility = eyeVisibility(386, 374, 362, 263),
+            leftEyeChromaticConfidence = chromaticConfidence(468, leftContour),
+            rightEyeChromaticConfidence = chromaticConfidence(473, rightContour)
+        )
     }
 
     private fun extractFaceSupport(landmarks: List<NormalizedLandmark>): FaceSupportGeometry? {
@@ -213,7 +413,8 @@ class IrisLandmarkAnalyzer(
         centerIndex: Int,
         edgeAIndex: Int,
         edgeBIndex: Int,
-        bitmap: Bitmap
+        bitmap: Bitmap,
+        eyeContourIndices: IntArray
     ): IrisEyePoint? {
         val center = landmarks[centerIndex]
         val edgeA = landmarks[edgeAIndex]
@@ -230,6 +431,9 @@ class IrisLandmarkAnalyzer(
         val feature = NativeBridge.extractRgbIrisFeatureFromBitmap(
             bitmap, center.x(), center.y(), diameter
         )
+        val chromatic = EyeChromaticAnalyzer.analyze(
+            bitmap, landmarks, eyeContourIndices, centerIndex, diameter
+        )
         return IrisEyePoint(
             x = center.x(),
             y = center.y(),
@@ -240,6 +444,7 @@ class IrisLandmarkAnalyzer(
             contrastStdDev = region.contrastStdDev,
             sharpnessScore = region.sharpnessScore,
             clippedFraction = region.clippedFraction,
+            chromaticFeatures = chromatic,
             side = if (center.x() < 0.5f) 0 else 1
         )
     }
@@ -332,6 +537,31 @@ class IrisLandmarkAnalyzer(
         )
     }
 
+    private fun measureLuma(bitmap: Bitmap): LumaStats {
+        val stepY = maxOf(1, bitmap.height / 32)
+        val stepX = maxOf(1, bitmap.width / 32)
+        var sum = 0.0
+        var sumSquares = 0.0
+        var count = 0
+        for (y in 0 until bitmap.height step stepY) {
+            for (x in 0 until bitmap.width step stepX) {
+                val pixel = bitmap.getPixel(x, y)
+                val value = (
+                    0.299 * android.graphics.Color.red(pixel) +
+                    0.587 * android.graphics.Color.green(pixel) +
+                    0.114 * android.graphics.Color.blue(pixel)
+                )
+                sum += value
+                sumSquares += value * value
+                count++
+            }
+        }
+        if (count == 0) return LumaStats(0, 0f)
+        val mean = sum / count
+        val variance = (sumSquares / count - mean * mean).coerceAtLeast(0.0)
+        return LumaStats(mean.toInt(), sqrt(variance).toFloat())
+    }
+
     private fun measureLuma(proxy: ImageProxy): LumaStats {
         val plane = proxy.planes[0]
         val buffer = plane.buffer.duplicate()
@@ -363,6 +593,6 @@ class IrisLandmarkAnalyzer(
 
     companion object {
         // Bounded to keep multi-face detection practical on mobile CPUs.
-        private const val MAX_DETECTED_FACES = 3
+        private const val MAX_DETECTED_FACES = 5
     }
 }

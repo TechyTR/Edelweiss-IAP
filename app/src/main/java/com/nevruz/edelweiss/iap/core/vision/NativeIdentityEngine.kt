@@ -34,6 +34,8 @@ class NativeIdentityEngine(
     private var rightBase: FloatArray? = null
     private var enrolledAtEpochMs: Long = 0L
     private val learnedPairs = mutableListOf<StoredLearningPair>()
+    private val faceSamples = mutableListOf<FloatArray>()
+    private val enrollmentFaceSamples = mutableListOf<FloatArray>()
     private var lastVerifiedFaceGeometry: FaceSupportGeometry? = null
     private var lastVerifiedFaceAtMs: Long = 0L
     // Volatile, session-only snapshots from the last directly verified USER frame.
@@ -53,15 +55,27 @@ class NativeIdentityEngine(
         private set
     var enrollmentSampleCount: Int = 0
         private set
+    val hasFaceIdentityProfile: Boolean
+        @Synchronized get() = faceSamples.isNotEmpty()
 
     private val leftEnrollmentSamples = mutableListOf<FloatArray>()
     private val rightEnrollmentSamples = mutableListOf<FloatArray>()
     private var lastEnrollmentSampleAt = 0L
+    // Automatic adaptation is opt-in. RGB eye-region descriptors are experimental
+    // and must not silently rewrite the owner's reference profile.
+    @Volatile private var automaticLearningEnabled = true
+
+    @Synchronized
+    fun setAutomaticLearningEnabled(enabled: Boolean) {
+        automaticLearningEnabled = enabled
+    }
+
 
     @Synchronized
     fun beginEnrollment() {
         leftEnrollmentSamples.clear()
         rightEnrollmentSamples.clear()
+        enrollmentFaceSamples.clear()
         lastEnrollmentSampleAt = 0L
         enrollmentSampleCount = 0
         isCollectingEnrollment = true
@@ -73,19 +87,30 @@ class NativeIdentityEngine(
      * remains active so later, clearer frames can complete enrollment.
      */
     @Synchronized
-    fun collectEnrollmentFrame(frame: IrisFrameResult): Int {
+    fun collectEnrollmentFrame(
+        frame: IrisFrameResult,
+        enforceCameraInterval: Boolean = true
+    ): Int {
         if (!isCollectingEnrollment || frame.faceCount != 1 || frame.faceSupport == null) {
             return enrollmentSampleCount
         }
+        val faceDescriptor = frame.faceObservations.singleOrNull()?.identityDescriptor
+            ?: return enrollmentSampleCount
         val left = frame.eyes.firstOrNull { it.side == 0 } ?: return enrollmentSampleCount
         val right = frame.eyes.firstOrNull { it.side == 1 } ?: return enrollmentSampleCount
         if (!IrisCaptureQualityEvaluator.isEyeUsable(left) ||
             !IrisCaptureQualityEvaluator.isEyeUsable(right)
         ) return enrollmentSampleCount
-        if (left.rgbFeature == null || right.rgbFeature == null) return enrollmentSampleCount
+        val leftFeature = left.rgbFeature ?: return enrollmentSampleCount
+        val rightFeature = right.rgbFeature ?: return enrollmentSampleCount
+        if (faceDescriptor.isEmpty() || faceDescriptor.any { !it.isFinite() }) {
+            return enrollmentSampleCount
+        }
 
         val now = SystemClock.elapsedRealtime()
-        if (lastEnrollmentSampleAt != 0L && now - lastEnrollmentSampleAt < ENROLLMENT_SAMPLE_INTERVAL_MS) {
+        if (enforceCameraInterval && lastEnrollmentSampleAt != 0L &&
+            now - lastEnrollmentSampleAt < ENROLLMENT_SAMPLE_INTERVAL_MS
+        ) {
             return enrollmentSampleCount
         }
         if (leftEnrollmentSamples.size >= MAX_ENROLLMENT_SAMPLES) return enrollmentSampleCount
@@ -93,13 +118,15 @@ class NativeIdentityEngine(
         if (leftEnrollmentSamples.isNotEmpty()) {
             val leftDim = leftEnrollmentSamples.first().size
             val rightDim = rightEnrollmentSamples.first().size
-            if (left.rgbFeature.size != leftDim || right.rgbFeature.size != rightDim) {
-                return enrollmentSampleCount
-            }
+            val faceDim = enrollmentFaceSamples.firstOrNull()?.size
+            if (leftFeature.size != leftDim || rightFeature.size != rightDim ||
+                (faceDim != null && faceDescriptor.size != faceDim)
+            ) return enrollmentSampleCount
         }
 
-        leftEnrollmentSamples += left.rgbFeature.copyOf()
-        rightEnrollmentSamples += right.rgbFeature.copyOf()
+        leftEnrollmentSamples += leftFeature.copyOf()
+        rightEnrollmentSamples += rightFeature.copyOf()
+        enrollmentFaceSamples += faceDescriptor.copyOf()
         lastEnrollmentSampleAt = now
         enrollmentSampleCount = leftEnrollmentSamples.size
         return enrollmentSampleCount
@@ -111,7 +138,9 @@ class NativeIdentityEngine(
      */
     @Synchronized
     fun finishEnrollment(): Boolean {
-        if (!isCollectingEnrollment || enrollmentSampleCount < REQUIRED_ENROLLMENT_SAMPLES) return false
+        if (!isCollectingEnrollment || enrollmentSampleCount < REQUIRED_ENROLLMENT_SAMPLES ||
+            enrollmentFaceSamples.size < REQUIRED_ENROLLMENT_SAMPLES
+        ) return false
 
         val leftMean = normalizedMean(leftEnrollmentSamples) ?: return false
         val rightMean = normalizedMean(rightEnrollmentSamples) ?: return false
@@ -131,10 +160,13 @@ class NativeIdentityEngine(
         val previousRightBase = rightBase
         val previousEnrolledAt = enrolledAtEpochMs
         val previousPairs = learnedPairs.toList()
+        val previousFaceSamples = faceSamples.map { it.copyOf() }
         leftBase = leftMean.copyOf()
         rightBase = rightMean.copyOf()
         enrolledAtEpochMs = System.currentTimeMillis()
         learnedPairs.clear()
+        faceSamples.clear()
+        faceSamples.addAll(enrollmentFaceSamples.map { it.copyOf() })
         val persisted = runCatching { persistMemory() }.isSuccess
         if (!persisted) {
             leftBase = previousLeftBase
@@ -142,6 +174,8 @@ class NativeIdentityEngine(
             enrolledAtEpochMs = previousEnrolledAt
             learnedPairs.clear()
             learnedPairs.addAll(previousPairs)
+            faceSamples.clear()
+            faceSamples.addAll(previousFaceSamples)
             rebuildEyeMemories()
             return false
         }
@@ -150,6 +184,7 @@ class NativeIdentityEngine(
         isCollectingEnrollment = false
         leftEnrollmentSamples.clear()
         rightEnrollmentSamples.clear()
+        enrollmentFaceSamples.clear()
         enrollmentSampleCount = 0
         return true
     }
@@ -159,7 +194,79 @@ class NativeIdentityEngine(
         isCollectingEnrollment = false
         leftEnrollmentSamples.clear()
         rightEnrollmentSamples.clear()
+        enrollmentFaceSamples.clear()
         enrollmentSampleCount = 0
+    }
+
+    /**
+     * A single eye's RGB patch is not sufficiently distinctive for a person
+     * label. This compatibility method is retained for diagnostics only.
+     */
+    @Synchronized
+    fun evaluateEyeIdentity(eye: IrisEyePoint): Int {
+        if (!isEnrolled || !IrisCaptureQualityEvaluator.isEyeUsable(eye)) {
+            return DECISION_UNKNOWN
+        }
+        return DECISION_UNKNOWN
+    }
+
+    /**
+     * Evaluates one tracked person's own eye pair and enrolled facial shape.
+     * Eye evidence is accepted only when the face profile also agrees. When
+     * reliable eye data is absent, the face-shape profile is the fallback.
+     * This is experimental geometry, not a validated biometric recognizer.
+     */
+    @Synchronized
+    fun evaluateFaceIdentity(
+        eyes: List<IrisEyePoint>,
+        frameWidth: Int,
+        frameHeight: Int,
+        faceDescriptor: FloatArray? = null
+    ): Int {
+        if (!isEnrolled || frameWidth <= 0 || frameHeight <= 0 || faceSamples.isEmpty()) {
+            return DECISION_UNKNOWN
+        }
+
+        val faceDecision = evaluateFaceShape(faceDescriptor)
+        val left = eyes.firstOrNull { it.side == 0 }
+        val right = eyes.firstOrNull { it.side == 1 }
+        val hasReliableEyePair = left != null && right != null &&
+            IrisCaptureQualityEvaluator.isEyeUsable(left) &&
+            IrisCaptureQualityEvaluator.isEyeUsable(right) &&
+            left.rgbFeature != null && right.rgbFeature != null
+
+        // Facial geometry is a fallback rejection signal, not sufficient proof
+        // that a person is the enrolled owner. Similar-looking relatives can share
+        // broad landmark geometry; without a usable paired-eye comparison, never
+        // promote a face-only match to USER.
+        if (!hasReliableEyePair) return faceOnlyDecision(faceDecision)
+
+        val leftSimilarity = NativeBridge.identityEngineSimilarity(leftHandle, left!!.rgbFeature!!)
+        val rightSimilarity = NativeBridge.identityEngineSimilarity(rightHandle, right!!.rgbFeature!!)
+        if (!leftSimilarity.isFinite() || !rightSimilarity.isFinite()) return faceDecision
+
+        val pairedEyeMatch = leftSimilarity >= PAIRED_EYE_OWNER_THRESHOLD &&
+            rightSimilarity >= PAIRED_EYE_OWNER_THRESHOLD
+
+        return when {
+            faceDecision == DECISION_USER && pairedEyeMatch -> DECISION_USER
+            faceDecision == DECISION_STRANGER && !pairedEyeMatch -> DECISION_STRANGER
+            else -> DECISION_UNKNOWN
+        }
+    }
+
+    private fun evaluateFaceShape(descriptor: FloatArray?): Int {
+        if (descriptor == null || descriptor.isEmpty() || faceSamples.isEmpty()) {
+            return DECISION_UNKNOWN
+        }
+        val nearestDistance = faceSamples.mapNotNull {
+            FaceShapeDescriptor.distance(it, descriptor)
+        }.minOrNull() ?: return DECISION_UNKNOWN
+        return when {
+            nearestDistance <= FACE_OWNER_MAX_DISTANCE -> DECISION_USER
+            nearestDistance >= FACE_STRANGER_MIN_DISTANCE -> DECISION_STRANGER
+            else -> DECISION_UNKNOWN
+        }
     }
 
     @Synchronized
@@ -201,14 +308,26 @@ class NativeIdentityEngine(
             rightSimilarity ?: 0f
         )
 
-        val decision = output.getOrNull(0) ?: DECISION_UNKNOWN
+        var decision = output.getOrNull(0) ?: DECISION_UNKNOWN
+        if (frame.faceCount == 1) {
+            val person = frame.faceObservations.singleOrNull()
+            decision = person?.let {
+                evaluateFaceIdentity(
+                    it.eyes, frame.frameWidth, frame.frameHeight, it.identityDescriptor
+                )
+            } ?: DECISION_UNKNOWN
+        }
         var learned = false
         var learningElapsedMs: Long? = null
         // Learning is restricted to paired USER decisions in the home context.
         // A predicted STRANGER/UNKNOWN sample is never added to the user profile.
-        if (decision == DECISION_USER && environmentCode == 0 &&
+        if (automaticLearningEnabled && decision == DECISION_USER &&
+            output.getOrNull(1) == DECISION_USER && output.getOrNull(2) == DECISION_USER &&
+            environmentCode == 0 &&
             leftFeature != null && rightFeature != null &&
             left != null && right != null &&
+            IrisCaptureQualityEvaluator.isEyeUsable(left) &&
+            IrisCaptureQualityEvaluator.isEyeUsable(right) &&
             left.qualityScore >= LEARNING_QUALITY_MIN &&
             right.qualityScore >= LEARNING_QUALITY_MIN
         ) {
@@ -276,19 +395,24 @@ class NativeIdentityEngine(
 
         val withinFaceWindow = nowForTracking - lastVerifiedFaceAtMs in 0L..FACE_CONTINUITY_WINDOW_MS
         val noPairedEyeVerification = left == null || right == null
-        val faceContinuity = frame.faceCount == 1 && !directlyVerifiedUser && noPairedEyeVerification &&
+        // Face geometry is diagnostic only: it is not a reliable identity signal.
+        // In particular, it must never override an eye-level STRANGER observation.
+        val noEyeLevelStrangerEvidence =
+            leftDecision != DECISION_STRANGER && rightDecision != DECISION_STRANGER
+        val faceContinuity = frame.faceCount == 1 && !directlyVerifiedUser &&
+            decision == DECISION_UNKNOWN && noPairedEyeVerification && noEyeLevelStrangerEvidence &&
             withinFaceWindow && frame.faceSupport != null &&
             lastVerifiedFaceGeometry?.resembles(frame.faceSupport) == true
         val faceGeometryChanged = frame.faceCount == 1 && !directlyVerifiedUser && noPairedEyeVerification &&
             withinFaceWindow && frame.faceSupport != null &&
             lastVerifiedFaceGeometry?.resembles(frame.faceSupport) == false
 
-        // Compare the current frame with the last directly verified USER frame.
-        // A single visible eye is enough for continuity, but requires a strong
-        // descriptor match and stable normalized position/size within a short window.
+        // Short-gap temporal continuity may help only when neither eye carries
+        // explicit STRANGER evidence. It is not a substitute for gaze estimation.
         val withinFrameWindow = lastVerifiedFrameAtMs != 0L &&
             nowForTracking - lastVerifiedFrameAtMs in 0L..FRAME_CONTINUITY_WINDOW_MS
-        val frameContinuity = frame.faceCount == 1 && !directlyVerifiedUser && decision == DECISION_UNKNOWN &&
+        val frameContinuity = frame.faceCount == 1 && !directlyVerifiedUser &&
+            decision == DECISION_UNKNOWN && noEyeLevelStrangerEvidence &&
             withinFrameWindow && frame.eyes.any { eye ->
                 val previous = lastVerifiedEyeFeatures[eye.side]
                 val previousPosition = lastVerifiedEyePositions[eye.side]
@@ -310,8 +434,9 @@ class NativeIdentityEngine(
                         kotlin.math.abs(diameter - previousDiameter) <= FRAME_CONTINUITY_MAX_DIAMETER_DELTA
                 }
             }
-        val continuityAssisted = frameContinuity || faceContinuity
-        val effectiveDecision = if (continuityAssisted) DECISION_USER else decision
+        // Continuity is diagnostic only; it cannot turn UNKNOWN into USER.
+        val continuityAssisted = false
+        val effectiveDecision = decision
 
         return IdentityEvaluation(
             decision = effectiveDecision,
@@ -349,6 +474,8 @@ class NativeIdentityEngine(
     @Synchronized
     fun clearPersistentIdentity(): Boolean {
         learnedPairs.clear()
+        faceSamples.clear()
+        enrollmentFaceSamples.clear()
         leftBase = null
         rightBase = null
         enrolledAtEpochMs = 0L
@@ -367,6 +494,8 @@ class NativeIdentityEngine(
         enrolledAtEpochMs = snapshot.enrolledAtEpochMs
         learnedPairs.clear()
         learnedPairs.addAll(snapshot.learnedPairs)
+        faceSamples.clear()
+        faceSamples.addAll(snapshot.faceSamples.map { it.copyOf() })
         if (rebuildEyeMemories()) {
             isEnrolled = true
         } else {
@@ -405,7 +534,8 @@ class NativeIdentityEngine(
                 enrolledAtEpochMs = enrolledAtEpochMs,
                 leftBase = left,
                 rightBase = right,
-                learnedPairs = learnedPairs.toList()
+                learnedPairs = learnedPairs.toList(),
+                faceSamples = faceSamples.map { it.copyOf() }
             )
         )
     }
@@ -460,11 +590,20 @@ class NativeIdentityEngine(
         const val DECISION_USER = 1
         const val DECISION_STRANGER = 2
 
+        internal fun faceOnlyDecision(faceDecision: Int): Int =
+            if (faceDecision == DECISION_STRANGER) DECISION_STRANGER else DECISION_UNKNOWN
+
         private const val STATE_IDLE = 0
+        private const val SINGLE_EYE_OWNER_THRESHOLD = 0.80f
+        private const val SINGLE_EYE_STRANGER_THRESHOLD = 0.48f
+        private const val PAIRED_EYE_OWNER_THRESHOLD = 0.86f
+        // Eye-span-normalized experimental geometry limits; validate empirically.
+        private const val FACE_OWNER_MAX_DISTANCE = 0.020f
+        private const val FACE_STRANGER_MIN_DISTANCE = 0.055f
         private const val REQUIRED_ENROLLMENT_SAMPLES = 10
         private const val MAX_ENROLLMENT_SAMPLES = 30
         private const val ENROLLMENT_SAMPLE_INTERVAL_MS = 450L
-                private const val LEARNING_QUALITY_MIN = 0.42f
+        private const val LEARNING_QUALITY_MIN = 0.55f
         private const val MIN_ENROLLMENT_STABILITY = 0.70f
         private const val MAX_LEARNED_PAIRS = 31
         private const val FACE_CONTINUITY_WINDOW_MS = 2_000L

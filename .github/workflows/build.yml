@@ -2,9 +2,9 @@ name: Android CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, integration/main-sync]
   pull_request:
-    branches: [main]
+    branches: [main, integration/main-sync]
   workflow_dispatch:
 
 permissions:
@@ -25,7 +25,9 @@ jobs:
       - name: Run Rust identity-core tests
         run: cargo test --manifest-path native/identity-core/Cargo.toml
       - name: Validate Python tooling
-        run: python3 -m py_compile tools/validate_model.py
+        run: |
+          python3 -m py_compile tools/validate_model.py tools/evaluate_attention.py tools/sensor_fusion_lab.py
+          python3 -m unittest discover -s tools/tests -v
 
   build:
     name: Build debug APK with Rust identity core
@@ -65,6 +67,8 @@ jobs:
           mkdir -p app/src/main/assets
           curl --fail --location --retry 3 "https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task" --output app/src/main/assets/face_landmarker.task
           echo "64184e229b263107bc2b804c6625db1341ff2bb731874b0bcc2fe6544e0bc9ff  app/src/main/assets/face_landmarker.task" | sha256sum --check
+      - name: Run Kotlin unit tests
+        run: gradle --no-daemon --stacktrace testDebugUnitTest
       - name: Build debug APK
         run: gradle --no-daemon --stacktrace assembleDebug
       - name: Upload debug APK
