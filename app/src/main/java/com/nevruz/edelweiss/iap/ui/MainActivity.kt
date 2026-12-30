@@ -1657,19 +1657,31 @@ private fun IapTestScreen(
                         Text(if (captureStage == "IRIS") "Yüksek detaylı iris çekimi" else "Bu yüz açısını çek")
                     }
                 }
+                val currentCaptureProgress = if (captureStage == "IRIS") {
+                    biometricStore.irisCount(0) + biometricStore.irisCount(1)
+                } else {
+                    poseTracker.counts().values.sum()
+                }
+                val currentCaptureTarget = if (captureStage == "IRIS") 10 else 45
                 Box(
                     Modifier.fillMaxWidth().height(7.dp)
                         .clip(RoundedCornerShape(50))
                         .background(Color.White.copy(alpha = 0.16f))
                 ) {
                     Box(
-                        Modifier.fillMaxWidth((enrollmentProgress / 10f).coerceIn(0f, 1f))
+                        Modifier.fillMaxWidth(
+                            (currentCaptureProgress.toFloat() / currentCaptureTarget).coerceIn(0f, 1f)
+                        )
                             .fillMaxHeight()
                             .background(Color(0xFF7DD9FF))
                     )
                 }
                 Text(
-                    "${enrollmentProgress.coerceAtMost(10)} / 10 yüz + göz örneği",
+                    if (captureStage == "IRIS") {
+                        "${currentCaptureProgress.coerceAtMost(10)} / 10 göz dokusu örneği"
+                    } else {
+                        "${currentCaptureProgress.coerceAtMost(45)} / 45 yüz poz örneği"
+                    },
                     color = Color(0xFF9EDFF5),
                     style = MaterialTheme.typography.labelMedium
                 )
