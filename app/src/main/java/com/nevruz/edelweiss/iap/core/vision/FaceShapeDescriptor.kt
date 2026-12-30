@@ -5,63 +5,85 @@ import kotlin.math.sqrt
 data class FaceLandmarkPoint(val x: Float, val y: Float, val z: Float)
 
 /**
- * Pose-normalized facial-landmark shape descriptor.
- * Experimental geometric fallback, not secure face recognition. Ambiguous
- * distances remain UNKNOWN. Only numeric landmarks are retained, never images.
+ * Complete FaceLandmarker face-mesh descriptor.
+ * All 468 non-iris face landmarks are expressed in a face-local 3D basis.
+ * This is experimental geometry, not a certified biometric model.
  */
 object FaceShapeDescriptor {
-    private val landmarkIndices = intArrayOf(
-        10, 152, 234, 454, 127, 356, 162, 389,
-        132, 361, 93, 323, 58, 288, 172, 397,
-        33, 133, 362, 263, 159, 145, 386, 374,
-        70, 300, 105, 334, 1, 2, 4, 5,
-        6, 19, 61, 291, 13, 14, 17, 50,
-        280, 78, 308, 103, 332, 21, 251
-    )
+    const val LANDMARK_COUNT = 468
+    const val FEATURE_SIZE = LANDMARK_COUNT * 3
 
-    /** Removes translation, scale and in-plane roll using outer eye corners. */
-    fun extract(points: List<FaceLandmarkPoint>): FloatArray? {
-        val maxIndex = maxOf(landmarkIndices.maxOrNull() ?: return null, 263)
-        if (points.size <= maxIndex) return null
-        val leftEye = points[33]
-        val rightEye = points[263]
-        val dx = rightEye.x - leftEye.x
-        val dy = rightEye.y - leftEye.y
-        val eyeSpan = sqrt(dx * dx + dy * dy)
-        if (!eyeSpan.isFinite() || eyeSpan < 0.015f) return null
-
-        val axisX = dx / eyeSpan
-        val axisY = dy / eyeSpan
-        val perpX = -axisY
-        val perpY = axisX
-        val centerX = (leftEye.x + rightEye.x) * 0.5f
-        val centerY = (leftEye.y + rightEye.y) * 0.5f
-        val output = FloatArray(landmarkIndices.size * 3)
-
-        landmarkIndices.forEachIndexed { index, landmarkIndex ->
-            val point = points[landmarkIndex]
-            if (!point.x.isFinite() || !point.y.isFinite() || !point.z.isFinite()) return null
-            val ox = point.x - centerX
-            val oy = point.y - centerY
-            val base = index * 3
-            output[base] = (ox * axisX + oy * axisY) / eyeSpan
-            output[base + 1] = (ox * perpX + oy * perpY) / eyeSpan
-            output[base + 2] = point.z / eyeSpan
+    private data class Vec3(val x: Float, val y: Float, val z: Float) {
+        operator fun minus(other: Vec3) = Vec3(x - other.x, y - other.y, z - other.z)
+        operator fun plus(other: Vec3) = Vec3(x + other.x, y + other.y, z + other.z)
+        operator fun times(scale: Float) = Vec3(x * scale, y * scale, z * scale)
+        fun dot(other: Vec3): Float = x * other.x + y * other.y + z * other.z
+        fun length(): Float = sqrt(dot(this))
+        fun normalized(): Vec3? {
+            val magnitude = length()
+            return if (magnitude.isFinite() && magnitude > 1e-5f) this * (1f / magnitude) else null
         }
-        return output.takeIf { values -> values.all { it.isFinite() } }
     }
 
-    /** RMS distance in eye-span-normalized landmark coordinates. */
+    private fun cross(a: Vec3, b: Vec3) = Vec3(
+        a.y * b.z - a.z * b.y,
+        a.z * b.x - a.x * b.z,
+        a.x * b.y - a.y * b.x
+    )
+
+    fun isCompatible(vector: FloatArray?): Boolean =
+        vector != null && vector.size == FEATURE_SIZE && vector.all { it.isFinite() }
+
+    /** Converts MediaPipe's normalized Y coordinate to width-normalized units. */
+    fun extract(
+        points: List<FaceLandmarkPoint>,
+        imageHeightToWidthRatio: Float = 1f
+    ): FloatArray? {
+        if (points.size < LANDMARK_COUNT ||
+            !imageHeightToWidthRatio.isFinite() ||
+            imageHeightToWidthRatio <= 0f
+        ) return null
+
+        val face = ArrayList<Vec3>(LANDMARK_COUNT)
+        for (index in 0 until LANDMARK_COUNT) {
+            val point = points[index]
+            if (!point.x.isFinite() || !point.y.isFinite() || !point.z.isFinite()) return null
+            face += Vec3(point.x, point.y * imageHeightToWidthRatio, point.z)
+        }
+
+        // MediaPipe indices: 33/263 outer eye corners, 10 forehead, 152 chin.
+        val leftEye = face[33]
+        val rightEye = face[263]
+        val eyeVector = rightEye - leftEye
+        val eyeSpan = eyeVector.length()
+        if (!eyeSpan.isFinite() || eyeSpan < 0.015f) return null
+        val axisX = eyeVector.normalized() ?: return null
+
+        val verticalRaw = face[152] - face[10]
+        val verticalOrthogonal = verticalRaw - axisX * verticalRaw.dot(axisX)
+        val axisY = verticalOrthogonal.normalized() ?: return null
+        val axisZ = cross(axisX, axisY).normalized() ?: return null
+        val center = (leftEye + rightEye) * 0.5f
+
+        val output = FloatArray(FEATURE_SIZE)
+        for (landmarkIndex in 0 until LANDMARK_COUNT) {
+            val offset = face[landmarkIndex] - center
+            val base = landmarkIndex * 3
+            output[base] = offset.dot(axisX) / eyeSpan
+            output[base + 1] = offset.dot(axisY) / eyeSpan
+            output[base + 2] = offset.dot(axisZ) / eyeSpan
+        }
+        return output.takeIf { isCompatible(it) }
+    }
+
+    /** RMS 3D distance per coordinate; lower means more similar geometry. */
     fun distance(first: FloatArray, second: FloatArray): Float? {
-        if (first.isEmpty() || first.size != second.size) return null
+        if (!isCompatible(first) || !isCompatible(second)) return null
         var sum = 0.0
         for (index in first.indices) {
-            val a = first[index]
-            val b = second[index]
-            if (!a.isFinite() || !b.isFinite()) return null
-            val delta = (a - b).toDouble()
+            val delta = first[index].toDouble() - second[index].toDouble()
             sum += delta * delta
         }
-        return sqrt(sum / first.size).toFloat().takeIf { it.isFinite() }
+        return sqrt(sum / FEATURE_SIZE).toFloat().takeIf { it.isFinite() }
     }
 }
