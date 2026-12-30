@@ -146,3 +146,5 @@ Bug reports, reproducible test results and focused pull requests are welcome. Pl
 The original project source code is licensed under **GNU General Public License v3.0 only (GPL-3.0-only)**.
 
 See [LICENSE](LICENSE) for the full license text. If you distribute a modified version of this project, GPL-3.0 requires you to provide recipients the corresponding source code under the same license. Third-party libraries, models, and external assets remain subject to their own licenses and notices. See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+
+own signature by Nevruz.
