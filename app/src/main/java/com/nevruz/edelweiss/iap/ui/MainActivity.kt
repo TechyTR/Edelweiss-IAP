@@ -360,42 +360,64 @@ logRepository = decisionLog,
                     ) {
                         IapInfoScreen(
                             title = "Hakkında",
-                            onBack = { selectedNavigationIndex = 0; page = IapPage.HOME }
+                            onBack = { selectedNavigationIndex = 0; page = IapPage.HOME },
+                            glassContent = false
                         ) {
-                            Text("Iris Analyzer Privacy · 0.3.0", color = palette.text, style = MaterialTheme.typography.titleMedium)
-                            Text(
-                                "Iris, ön kamera görüntüsünden göz bölgelerini analiz etmeyi ve cihaz üzerinde deneysel bir Iris ID profili oluşturmayı amaçlayan bir gizlilik projesidir.",
-                                color = palette.muted
-                            )
-                            Text(
-                                "Kamera yalnızca Test ekranı açıkken ve kamera izni verildiğinde çalışır. Analiz ve öğrenme kayıtları cihazda tutulur.",
-                                color = palette.muted
-                            )
-                            Text(
-                                "Önemli: Mevcut RGB tabanlı tanımlayıcı doğrulanmış iris biyometrisi veya güvenlik doğrulaması değildir.",
-                                color = palette.muted
-                            )
+                            Column(
+                                Modifier.fillMaxWidth().liquidGlassSurface(
+                                    shape = RoundedCornerShape(24.dp),
+                                    tint = palette.card,
+                                    borderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.62f),
+                                    blurRadius = 28.dp
+                                ).padding(18.dp),
+                                verticalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                Text("Iris Analyzer Privacy · 0.3.0", color = palette.text, style = MaterialTheme.typography.titleMedium)
+                                Text(
+                                    "Iris, ön kamera görüntüsünden göz bölgelerini analiz etmeyi ve cihaz üzerinde deneysel bir Iris ID profili oluşturmayı amaçlayan bir gizlilik projesidir.",
+                                    color = palette.muted
+                                )
+                                Text(
+                                    "Kamera yalnızca Test ekranı açıkken ve kamera izni verildiğinde çalışır. Analiz ve öğrenme kayıtları cihazda tutulur.",
+                                    color = palette.muted
+                                )
+                                Text(
+                                    "Önemli: Mevcut RGB tabanlı tanımlayıcı doğrulanmış iris biyometrisi veya güvenlik doğrulaması değildir.",
+                                    color = palette.muted
+                                )
+                                Text(
+                                    "Developed by Nevruz",
+                                    color = palette.secondary,
+                                    style = MaterialTheme.typography.titleSmall
+                                )
+                            }
                             Text(
                                 "Lisans · GNU General Public License v3.0",
                                 color = palette.text,
                                 style = MaterialTheme.typography.titleMedium
                             )
-                            SelectionContainer {
-                                Text(
-                                    licenseText,
-                                    color = palette.muted,
-                                    style = MaterialTheme.typography.bodySmall
-                                )
+                            Column(
+                                Modifier.fillMaxWidth()
+                                    .clip(RoundedCornerShape(20.dp))
+                                    .background(palette.surface.copy(alpha = 0.96f))
+                                    .border(
+                                        1.dp,
+                                        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.62f),
+                                        RoundedCornerShape(20.dp)
+                                    )
+                                    .padding(16.dp)
+                            ) {
+                                SelectionContainer {
+                                    Text(
+                                        licenseText,
+                                        color = palette.muted,
+                                        style = MaterialTheme.typography.bodySmall
+                                    )
+                                }
                             }
                             Text(
                                 "Üçüncü taraf açık kaynak bileşenlerin lisansları THIRD_PARTY_NOTICES.md dosyasında listelenmiştir.",
                                 color = palette.muted
-                            )
-                            Spacer(Modifier.height(8.dp))
-                            Text(
-                                "Developed by Nevruz",
-                                color = palette.secondary,
-                                style = MaterialTheme.typography.titleSmall
                             )
                         }
                     }
@@ -785,6 +807,7 @@ private fun MenuCard(
 private fun IapInfoScreen(
     title: String,
     onBack: () -> Unit,
+    glassContent: Boolean = true,
     content: @Composable ColumnScope.() -> Unit
 ) {
     val palette = LocalIapPalette.current
@@ -797,16 +820,24 @@ private fun IapInfoScreen(
     ) {
         TextButton(onClick = onBack) { Text("‹  Ana Menü", color = palette.muted) }
         Text(title, color = palette.text, fontSize = 30.sp)
-        Column(
-            Modifier.fillMaxWidth().liquidGlassSurface(
-                shape = RoundedCornerShape(28.dp),
-                tint = palette.card.copy(alpha = 0.78f),
-                borderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.62f),
-                blurRadius = 32.dp
-            ).padding(20.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
-            content = content
-        )
+        if (glassContent) {
+            Column(
+                Modifier.fillMaxWidth().liquidGlassSurface(
+                    shape = RoundedCornerShape(28.dp),
+                    tint = palette.card.copy(alpha = 0.78f),
+                    borderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.62f),
+                    blurRadius = 32.dp
+                ).padding(20.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+                content = content
+            )
+        } else {
+            Column(
+                Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+                content = content
+            )
+        }
     }
 }
 
