@@ -39,7 +39,7 @@ class BiometricEnrollmentStore(context: Context) {
 
     @Synchronized
     fun facePoseDescriptors(): List<FloatArray> {
-        cachedFacePoseDescriptors?.let { return it.map(FloatArray::copyOf) }
+        cachedFacePoseDescriptors?.let { return it }
         val poses = load().optJSONObject("facePoses") ?: return emptyList()
         val descriptors = mutableListOf<FloatArray>()
         for (bucket in FACE_POSE_BUCKETS) {
@@ -54,7 +54,7 @@ class BiometricEnrollmentStore(context: Context) {
             }
         }
         cachedFacePoseDescriptors = descriptors
-        return descriptors.map(FloatArray::copyOf)
+        return descriptors
     }
 
     @Synchronized
