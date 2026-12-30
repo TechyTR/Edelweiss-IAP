@@ -33,12 +33,15 @@ class FacePoseCaptureTracker(private val store: BiometricEnrollmentStore) {
         FacePoseTarget("diag_positive_positive", "Sol + aşağı", "Başınızı hafifçe sola ve aşağı çevirin.")
     )
 
-    @Synchronized
-    fun nextTarget(): FacePoseTarget? =
-        targets.firstOrNull { store.facePoseCount(it.key) < BiometricEnrollmentStore.REQUIRED_POSE_SAMPLES }
+    private val cachedCounts = targets.associate { it.key to store.facePoseCount(it.key) }.toMutableMap()
+    private var neutral = store.neutralPose()
 
     @Synchronized
-    fun counts(): Map<String, Int> = targets.associate { it.key to store.facePoseCount(it.key) }
+    fun nextTarget(): FacePoseTarget? =
+        targets.firstOrNull { (cachedCounts[it.key] ?: 0) < BiometricEnrollmentStore.REQUIRED_POSE_SAMPLES }
+
+    @Synchronized
+    fun counts(): Map<String, Int> = cachedCounts.toMap()
 
     @Synchronized
     fun isComplete(): Boolean = nextTarget() == null
@@ -47,7 +50,7 @@ class FacePoseCaptureTracker(private val store: BiometricEnrollmentStore) {
     fun guidance(observation: FaceAttentionObservation?): String {
         val target = nextTarget() ?: return "Yüz açıları kaydı tamamlandı."
         if (observation == null) return "Yüzünüzü kameranın görüş alanına getirin."
-        val baseline = store.neutralPose()
+        val baseline = neutral
         if (baseline == null) {
             return if (abs(observation.headYawProxy) <= YAW_THRESHOLD) {
                 "Ön açı uygun. Başınızı sabit tutun."
@@ -77,13 +80,14 @@ class FacePoseCaptureTracker(private val store: BiometricEnrollmentStore) {
             return FacePoseCaptureResult(false, target, store.facePoseCount(target.key), "Yüz özellikleri yeterince net değil.")
         }
 
-        var baseline = store.neutralPose()
+        var baseline = neutral
         if (baseline == null) {
             if (abs(observation.headYawProxy) > YAW_THRESHOLD) {
                 return FacePoseCaptureResult(false, target, 0, "Önce yüzünüzü tam karşıya çevirin.")
             }
             store.saveNeutralPose(observation.headYawProxy, observation.headPitchProxy)
             baseline = observation.headYawProxy to observation.headPitchProxy
+            neutral = baseline
         }
 
         val observedBucket = classify(observation, baseline.first, baseline.second)
@@ -97,6 +101,7 @@ class FacePoseCaptureTracker(private val store: BiometricEnrollmentStore) {
         }
 
         val count = store.addFacePoseSample(target.key, descriptor)
+        cachedCounts[target.key] = count
         return FacePoseCaptureResult(
             accepted = count > 0,
             target = target,
