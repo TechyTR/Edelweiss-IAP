@@ -1282,6 +1282,8 @@ private fun IapTestScreen(
                                 IrisCaptureQuality.TOO_DARK -> "Daha aydınlık bir ortama geçin."
                                 IrisCaptureQuality.BLURRY -> "Telefonu sabit tutun ve netliğin oturmasını bekleyin."
                                 IrisCaptureQuality.IRIS_TOO_SMALL -> "Gözler kamerada yeterince büyük değil. Biraz yaklaşın."
+                                IrisCaptureQuality.SINGLE_EYE_READY -> "Tek göz algılandı. İki gözünüzü de kadraja getirin."
+                                IrisCaptureQuality.READY -> "Gözler net algılandı. Kıpırdamayın ve çekim düğmesine basın."
                                 else -> "Gözlerinizi kameraya yöneltin. Çekim için hazır olduğunuzda düğmeye basın."
                             }
                         } else {
