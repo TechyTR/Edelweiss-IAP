@@ -100,10 +100,19 @@ class FacePoseCaptureTracker(private val store: BiometricEnrollmentStore) {
             )
         }
 
+        val previousCount = cachedCounts[target.key] ?: 0
         val count = store.addFacePoseSample(target.key, descriptor)
+        if (count <= previousCount) {
+            return FacePoseCaptureResult(
+                accepted = false,
+                target = target,
+                count = previousCount,
+                message = "Bu kare önceki örneğe çok benziyor. Başınızı küçük bir miktar farklı konumlandırıp yeniden çekin."
+            )
+        }
         cachedCounts[target.key] = count
         return FacePoseCaptureResult(
-            accepted = count > 0,
+            accepted = true,
             target = target,
             count = count,
             message = "${target.label} açı örneği: $count/${BiometricEnrollmentStore.REQUIRED_POSE_SAMPLES}"
