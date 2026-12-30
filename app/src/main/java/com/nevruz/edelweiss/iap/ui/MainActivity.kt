@@ -1367,8 +1367,9 @@ private fun IapTestScreen(
                                 } else {
                                     com.nevruz.edelweiss.iap.core.vision.FacePoseCaptureResult(
                                         accepted = false,
-                                        target = poseTracker.nextTarget()!!,
-                                        count = poseTracker.counts()[poseTracker.nextTarget()!!.key] ?: 0,
+                                        target = poseTracker.nextTarget()
+                                            ?: com.nevruz.edelweiss.iap.core.vision.FacePoseTarget("front", "Ön", ""),
+                                        count = poseTracker.nextTarget()?.let { poseTracker.counts()[it.key] } ?: 0,
                                         message = "Yüz çekimi için görüntü kalitesi yetersiz: ${stillQuality.messageTr}"
                                     )
                                 }
