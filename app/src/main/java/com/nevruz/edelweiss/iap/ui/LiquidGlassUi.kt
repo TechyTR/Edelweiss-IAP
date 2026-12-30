@@ -36,25 +36,12 @@ private val LocalIapGlassBackdrop = staticCompositionLocalOf<LayerBackdrop?> { n
  */
 @Composable
 fun LiquidGlassHost(content: @Composable () -> Unit) {
-    val supported = remember { isGlassBlurSupported() }
-    if (!supported) {
-        CompositionLocalProvider(LocalIapGlassBackdrop provides null) {
-            content()
-        }
-        return
-    }
-
-    val backdrop = rememberLayerBackdrop()
-    CompositionLocalProvider(LocalIapGlassBackdrop provides backdrop) {
-        Box(Modifier.fillMaxSize()) {
-            Box(
-                Modifier
-                    .fillMaxSize()
-                    .layerBackdrop(backdrop)
-            ) {
-                content()
-            }
-        }
+    // Keep the activity-level composition free of a global RenderEffect/backdrop
+    // layer. Individual navigation shells own their backdrop lifecycle. This
+    // avoids a process-start crash on devices/drivers that expose RuntimeShader
+    // support but fail while attaching a full-window LayerBackdrop.
+    CompositionLocalProvider(LocalIapGlassBackdrop provides null) {
+        content()
     }
 }
 
