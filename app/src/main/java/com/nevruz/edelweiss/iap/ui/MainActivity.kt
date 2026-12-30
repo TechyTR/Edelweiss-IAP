@@ -1560,9 +1560,12 @@ private fun IapTestScreen(
         Row(
             Modifier.align(Alignment.TopCenter).fillMaxWidth()
                 .padding(horizontal = 16.dp, vertical = 12.dp)
-                .clip(RoundedCornerShape(18.dp))
-                .background(Color(0xCC111820))
-                .border(1.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(18.dp))
+                .liquidGlassSurface(
+                    shape = RoundedCornerShape(18.dp),
+                    tint = palette.surface.copy(alpha = 0.66f),
+                    borderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.62f),
+                    blurRadius = 24.dp
+                )
                 .padding(horizontal = 14.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -1570,16 +1573,16 @@ private fun IapTestScreen(
                 Text(
                     if (enrollmentOnly) "IRIS ID · İLK KURULUM"
                     else if (cameraGranted) "IAP · ÇOKLU KİŞİ ANALİZİ" else "IAP · KAMERA BEKLENİYOR",
-                    color = Color.White,
+                    color = palette.text,
                     style = MaterialTheme.typography.labelLarge
                 )
                 Text(
                     if (enrollmentOnly) "Bu cihazın sahibini tanımla"
                     else if (cameraGranted) attentionStatus else "UNKNOWN · kamera başlatılmadı",
-                    color = if (enrollmentOnly) Color(0xFF9EDFF5) else when {
-                        identityStatus.startsWith("USER") -> Color(0xFF8CE6A8)
-                        identityStatus.startsWith("STRANGER") -> Color(0xFFFF9A90)
-                        else -> Color(0xFFFFD58A)
+                    color = if (enrollmentOnly) MaterialTheme.colorScheme.primary else when {
+                        identityStatus.startsWith("USER") -> MaterialTheme.colorScheme.tertiary
+                        identityStatus.startsWith("STRANGER") -> MaterialTheme.colorScheme.error
+                        else -> MaterialTheme.colorScheme.secondary
                     },
                     style = MaterialTheme.typography.labelSmall,
                     maxLines = 1
@@ -1588,7 +1591,7 @@ private fun IapTestScreen(
             if (enrollmentOnly) {
                 Text(
                     "${enrollmentProgress.coerceAtMost(10)}/10",
-                    color = Color.White,
+                    color = palette.text,
                     style = MaterialTheme.typography.labelLarge
                 )
             } else {
@@ -1659,10 +1662,14 @@ private fun IapTestScreen(
             Text(
                 it,
                 Modifier.align(Alignment.TopCenter).padding(top = 92.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(Color(0xDD401C20))
+                    .liquidGlassSurface(
+                    shape = RoundedCornerShape(12.dp),
+                    tint = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.88f),
+                    borderColor = MaterialTheme.colorScheme.error.copy(alpha = 0.45f),
+                    blurRadius = 16.dp
+                )
                     .padding(horizontal = 14.dp, vertical = 9.dp),
-                color = Color(0xFFFFC2BC)
+                color = MaterialTheme.colorScheme.onErrorContainer
             )
         }
 
@@ -1670,16 +1677,19 @@ private fun IapTestScreen(
             Column(
                 Modifier.align(Alignment.BottomCenter).fillMaxWidth()
                     .padding(horizontal = 16.dp, vertical = 18.dp)
-                    .clip(RoundedCornerShape(24.dp))
-                    .background(Color(0xE6111820))
-                    .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(24.dp))
+                    .liquidGlassSurface(
+                        shape = RoundedCornerShape(24.dp),
+                        tint = palette.surface.copy(alpha = 0.78f),
+                        borderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.66f),
+                        blurRadius = 30.dp
+                    )
                     .padding(horizontal = 20.dp, vertical = 18.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Text(
                     "Iris ID'ni oluştur",
-                    color = Color.White,
+                    color = palette.text,
                     style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.SemiBold
                 )
@@ -1689,7 +1699,7 @@ private fun IapTestScreen(
                         captureStage == "IRIS" -> "Aşama 1/2 · İki gözün yüksek çözünürlüklü iris dokusu ayrı ayrı kaydediliyor."
                         else -> "Aşama 2/2 · Her yüz açısı için beş kaliteli çekim yap. Sesli yönlendirmeyi takip et."
                     },
-                    color = Color.White.copy(alpha = 0.78f),
+                    color = palette.muted,
                     style = MaterialTheme.typography.bodySmall
                 )
                 Row(
@@ -1858,9 +1868,12 @@ private fun IapTestScreen(
             Modifier.align(Alignment.BottomCenter).fillMaxWidth()
                 .padding(horizontal = 14.dp)
                 .padding(bottom = if (calibrationTargetIndex in calibrationTargets.indices) 24.dp else 100.dp)
-                .clip(RoundedCornerShape(22.dp))
-                .background(Color(0xDD111820))
-                .border(1.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(22.dp))
+                .liquidGlassSurface(
+                    shape = RoundedCornerShape(22.dp),
+                    tint = palette.surface.copy(alpha = 0.76f),
+                    borderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.62f),
+                    blurRadius = 26.dp
+                )
                 .padding(horizontal = 14.dp, vertical = 10.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(6.dp)
@@ -2000,9 +2013,12 @@ private fun IapTestScreen(
                 if (!enrolled) {
                     Row(
                         modifier = Modifier.fillMaxWidth()
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(Color(0x332FA8D8))
-                            .border(1.dp, Color(0x557CCFEA), RoundedCornerShape(14.dp))
+                            .liquidGlassSurface(
+                                shape = RoundedCornerShape(14.dp),
+                                tint = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.76f),
+                                borderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.42f),
+                                blurRadius = 18.dp
+                            )
                             .padding(horizontal = 12.dp, vertical = 10.dp),
                         horizontalArrangement = Arrangement.spacedBy(9.dp),
                         verticalAlignment = Alignment.Top
@@ -2010,12 +2026,12 @@ private fun IapTestScreen(
                         Icon(
                             Icons.Rounded.Info,
                             contentDescription = null,
-                            tint = Color(0xFF9EDFF5),
+                            tint = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.size(18.dp)
                         )
                         Text(
                             "Seçtiğiniz görseller yalnızca telefonunuzda analiz edilir. Gerekli göz verileri çıkarıldıktan sonra uygulamadaki geçici görüntü verileri bellekten serbest bırakılır. Fotoğraflar kopyalanmaz, uygulamada saklanmaz veya sunucuya gönderilmez; orijinal fotoğraflar galerinizde kalır.",
-                            color = Color.White.copy(alpha = 0.86f),
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
                             style = MaterialTheme.typography.labelSmall
                         )
                     }
