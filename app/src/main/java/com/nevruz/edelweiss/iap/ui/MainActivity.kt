@@ -47,6 +47,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import com.nevruz.edelweiss.iap.core.camera.AdaptiveCameraPreview
+import com.nevruz.edelweiss.iap.core.camera.CameraCapabilityLab
 import com.nevruz.edelweiss.iap.ui.liquidglass.GlassBarItem
 import com.nevruz.edelweiss.iap.ui.liquidglass.GlassShell
 import com.nevruz.edelweiss.iap.ui.liquidglass.isGlassBlurSupported
@@ -950,6 +951,9 @@ private fun IapTestScreen(
     var isImportingImages by remember { mutableStateOf(false) }
     var imageImportStatus by remember { mutableStateOf("Farklı açılardan fotoğraf ekleyebilirsin.") }
     var cameraLensFacing by remember { mutableIntStateOf(CameraSelector.LENS_FACING_FRONT) }
+    val cameraCapabilityReport = remember(cameraLensFacing) {
+        CameraCapabilityLab.inspect(context, cameraLensFacing)
+    }
     var highResolutionCaptureRequest by remember { mutableIntStateOf(0) }
     var captureStage by remember {
         mutableStateOf(
@@ -1620,6 +1624,12 @@ private fun IapTestScreen(
                         )
                     }
                 }
+                Text(
+                    cameraCapabilityReport.summary,
+                    color = Color.White.copy(alpha = 0.68f),
+                    style = MaterialTheme.typography.labelSmall,
+                    maxLines = 2
+                )
                 Text(
                     if (captureStage == "IRIS") {
                         "Sol göz: ${biometricStore.irisCount(0)}/5 · Sağ göz: ${biometricStore.irisCount(1)}/5"
