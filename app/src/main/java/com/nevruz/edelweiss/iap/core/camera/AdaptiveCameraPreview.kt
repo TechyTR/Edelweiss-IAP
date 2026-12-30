@@ -18,6 +18,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
@@ -32,8 +33,9 @@ import java.util.concurrent.Executors
 
 /**
  * Live analysis remains deliberately lightweight (640x480); still capture uses
- * ImageCapture's highest available resolution. The actual size is device and
- * camera-session dependent and must be measured from the returned Bitmap.
+ * ImageCapture targets a 12MP-class 4:3 still to balance iris detail and memory
+ * pressure. CameraX may choose a different supported size; the returned Bitmap
+ * dimensions are the authoritative measurement.
  */
 @Composable
 fun AdaptiveCameraPreview(
@@ -98,7 +100,12 @@ fun AdaptiveCameraPreview(
                     .setCaptureMode(ImageCapture.CAPTURE_MODE_MAXIMIZE_QUALITY)
                     .setResolutionSelector(
                         ResolutionSelector.Builder()
-                            .setResolutionStrategy(ResolutionStrategy.HIGHEST_AVAILABLE_STRATEGY)
+                            .setResolutionStrategy(
+                                ResolutionStrategy(
+                                    android.util.Size(4032, 3024),
+                                    ResolutionStrategy.FALLBACK_RULE_CLOSEST_LOWER_THEN_HIGHER
+                                )
+                            )
                             .build()
                     )
                     .setTargetRotation(targetRotation)
