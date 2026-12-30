@@ -112,7 +112,18 @@ private enum class IapVisualTheme(val title: String, val description: String) {
 }
 
 private val LocalIapPalette = staticCompositionLocalOf {
-    IapVisualTheme.STANDARD.palette
+    IapPalette(
+        background = Color(0xFF10131B),
+        testBackground = Color(0xFF202735),
+        surface = Color(0xFF202735),
+        card = Color(0xFF303D50),
+        text = Color(0xFFF1F3FA),
+        muted = Color(0xFFBBC5D6),
+        accent = Color(0xFFB8C7FF),
+        secondary = Color(0xFF9CCAFF),
+        gradientMid = Color(0xFF526A9B),
+        glass = true
+    )
 }
 
 class MainActivity : ComponentActivity() {
