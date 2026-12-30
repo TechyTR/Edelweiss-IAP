@@ -15,7 +15,6 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -56,9 +55,7 @@ import com.nevruz.edelweiss.iap.ui.liquidglass.isGlassBlurSupported
 // -----------------------------------------------------------------------------
 
 enum class IrisThemeMode(val title: String, val icon: ImageVector) {
-    FROSTED_GLASS("Frosted Glass", Icons.Rounded.AutoAwesome),
-    MATERIAL("Material Design", Icons.Rounded.Palette),
-    STANDARD("Standard", Icons.Rounded.Contrast)
+    MATERIAL("Material You", Icons.Rounded.Palette)
 }
 
 enum class IrisTab(val label: String, val icon: ImageVector) {
@@ -87,42 +84,19 @@ data class IrisUiColors(
  */
 @Composable
 fun rememberIrisColors(theme: IrisThemeMode): IrisUiColors {
-    return when (theme) {
-        IrisThemeMode.FROSTED_GLASS -> IrisUiColors(
-            backgroundTop = Color(0xFF1E3A5F),
-            backgroundBottom = Color(0xFF0A0D14),
-            cardSurface = Color.White.copy(alpha = 0.08f),
-            cardBorder = Color.White.copy(alpha = 0.18f),
-            glowColor = Color(0xFF64B5F6).copy(alpha = 0.42f),
-            primaryAccent = Color(0xFF7CC4FA),
-            textPrimary = Color(0xFFF3F6FC),
-            textSecondary = Color(0xFFB0C4DE),
-            toggleOnTrack = Color(0xFF2E7D32).copy(alpha = 0.85f),
-            toggleOffTrack = Color(0xFF5D2020).copy(alpha = 0.75f)
-        )
-        IrisThemeMode.MATERIAL -> IrisUiColors(
-            backgroundTop = Color(0xFF242D4C),
-            backgroundBottom = Color(0xFF11131C),
-            cardSurface = Color(0xFF252836),
-            cardBorder = Color(0xFF4A506B).copy(alpha = 0.5f),
-            glowColor = Color(0xFFB4A7F5).copy(alpha = 0.38f),
-            primaryAccent = Color(0xFFB4A7F5),
-            textPrimary = Color(0xFFECEEF8),
-            textSecondary = Color(0xFFA0A8C3),
-            toggleOnTrack = Color(0xFF388E3C),
-            toggleOffTrack = Color(0xFF6B2D2D)
-        )
-        IrisThemeMode.STANDARD -> IrisUiColors(
-            backgroundTop = Color(0xFF141414),
-            backgroundBottom = Color(0xFF090909),
-            cardSurface = Color(0xFF2A2A2A),
-            cardBorder = Color(0xFF444444),
-            glowColor = Color.White.copy(alpha = 0.18f),
-            primaryAccent = Color(0xFF4CAF50),
-            textPrimary = Color.White,
-            textSecondary = Color(0xFFB0B0B0),
-            toggleOnTrack = Color(0xFF1B7A1E),
-            toggleOffTrack = Color(0xFF5A1818)
+    val scheme = MaterialTheme.colorScheme
+    return remember(scheme) {
+        IrisUiColors(
+            backgroundTop = scheme.surface,
+            backgroundBottom = scheme.background,
+            cardSurface = scheme.surface.copy(alpha = 0.34f),
+            cardBorder = scheme.outlineVariant.copy(alpha = 0.62f),
+            glowColor = scheme.primary.copy(alpha = 0.22f),
+            primaryAccent = scheme.primary,
+            textPrimary = scheme.onSurface,
+            textSecondary = scheme.onSurfaceVariant,
+            toggleOnTrack = scheme.primary,
+            toggleOffTrack = scheme.errorContainer
         )
     }
 }
@@ -165,7 +139,7 @@ class ScallopedShape(
 
 @Composable
 fun IrisAppScreen(
-    initialTheme: IrisThemeMode = IrisThemeMode.FROSTED_GLASS,
+    initialTheme: IrisThemeMode = IrisThemeMode.MATERIAL,
     onThemeSelected: (IrisThemeMode) -> Unit = {},
     onOpenCamera: () -> Unit = {},
     onOpenIrisId: () -> Unit = {},
@@ -263,16 +237,6 @@ fun IrisAppScreen(
                     )
                 )
                 // Ekrana basılı tutup sürüklediğimizde ışığın parmağımızı takip etmesi
-                .pointerInput(Unit) {
-                    detectTapGestures(
-                        onPress = { offset ->
-                            touchPosition = offset
-                            isTouching = true
-                            tryAwaitRelease()
-                            isTouching = false
-                        }
-                    )
-                }
                 .pointerInput(Unit) {
                     detectDragGestures(
                         onDragStart = { offset ->
@@ -392,10 +356,14 @@ private fun IrisHomeContent(
         }
 
         Surface(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().liquidGlassSurface(
+                shape = RoundedCornerShape(28.dp),
+                tint = colors.cardSurface,
+                borderColor = colors.cardBorder,
+                blurRadius = 30.dp
+            ),
             shape = RoundedCornerShape(28.dp),
-            color = colors.cardSurface,
-            border = BorderStroke(1.dp, colors.cardBorder)
+            color = Color.Transparent
         ) {
             Column(
                 modifier = Modifier.fillMaxWidth().padding(22.dp),
@@ -466,10 +434,14 @@ private fun IrisHomeContent(
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Surface(
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.weight(1f).liquidGlassSurface(
+                    shape = RoundedCornerShape(18.dp),
+                    tint = colors.cardSurface,
+                    borderColor = colors.cardBorder,
+                    blurRadius = 22.dp
+                ),
                 shape = RoundedCornerShape(18.dp),
-                color = colors.cardSurface,
-                border = BorderStroke(1.dp, colors.cardBorder)
+                color = Color.Transparent
             ) {
                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                     Icon(Icons.Rounded.PhonelinkLock, contentDescription = null, tint = colors.primaryAccent)
@@ -478,10 +450,14 @@ private fun IrisHomeContent(
                 }
             }
             Surface(
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.weight(1f).liquidGlassSurface(
+                    shape = RoundedCornerShape(18.dp),
+                    tint = colors.cardSurface,
+                    borderColor = colors.cardBorder,
+                    blurRadius = 22.dp
+                ),
                 shape = RoundedCornerShape(18.dp),
-                color = colors.cardSurface,
-                border = BorderStroke(1.dp, colors.cardBorder)
+                color = Color.Transparent
             ) {
                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                     Icon(Icons.Rounded.Groups, contentDescription = null, tint = colors.primaryAccent)
@@ -491,11 +467,7 @@ private fun IrisHomeContent(
             }
         }
 
-        IrisThemeSelectorCard(
-            currentTheme = currentTheme,
-            onThemeSelected = onThemeSelected,
-            colors = colors
-        )
+        MaterialYouInfoCard(colors = colors)
     }
 }
 
@@ -503,84 +475,40 @@ private fun IrisHomeContent(
  * 3 farklı temayı (Frosted Glass, Material Design, Standard) animasyonlu seçtiren kart.
  */
 @Composable
-private fun IrisThemeSelectorCard(
-    currentTheme: IrisThemeMode,
-    onThemeSelected: (IrisThemeMode) -> Unit,
-    colors: IrisUiColors
-) {
+private fun MaterialYouInfoCard(colors: IrisUiColors) {
     Surface(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth().liquidGlassSurface(
+            shape = RoundedCornerShape(26.dp),
+            tint = colors.cardSurface,
+            borderColor = colors.cardBorder,
+            blurRadius = 30.dp
+        ),
         shape = RoundedCornerShape(26.dp),
-        color = colors.cardSurface,
-        border = BorderStroke(1.dp, colors.cardBorder)
+        color = Color.Transparent
     ) {
-        Column(modifier = Modifier.padding(18.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(
-                    imageVector = Icons.Rounded.Style,
-                    contentDescription = null,
-                    tint = colors.primaryAccent,
-                    modifier = Modifier.size(20.dp)
-                )
-                Spacer(modifier = Modifier.width(8.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(18.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Palette,
+                contentDescription = null,
+                tint = colors.primaryAccent,
+                modifier = Modifier.size(26.dp)
+            )
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
-                    text = "Arayüz Teması",
+                    text = "Material You",
                     color = colors.textPrimary,
                     fontWeight = FontWeight.SemiBold,
                     fontSize = 16.sp
                 )
-            }
-
-            Spacer(modifier = Modifier.height(14.dp))
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                IrisThemeMode.entries.forEach { mode ->
-                    val isSelected = mode == currentTheme
-                    val bgColor by animateColorAsState(
-                        if (isSelected) colors.primaryAccent.copy(alpha = 0.25f)
-                        else Color.Black.copy(alpha = 0.2f),
-                        tween(300),
-                        label = "themeChipBg"
-                    )
-                    val borderColor by animateColorAsState(
-                        if (isSelected) colors.primaryAccent else Color.Transparent,
-                        tween(300),
-                        label = "themeChipBorder"
-                    )
-
-                    Surface(
-                        modifier = Modifier
-                            .weight(1f)
-                            .clip(RoundedCornerShape(16.dp))
-                            .clickable { onThemeSelected(mode) },
-                        shape = RoundedCornerShape(16.dp),
-                        color = bgColor,
-                        border = BorderStroke(1.dp, borderColor)
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(vertical = 12.dp, horizontal = 4.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally
-                        ) {
-                            Icon(
-                                imageVector = mode.icon,
-                                contentDescription = mode.title,
-                                tint = if (isSelected) colors.primaryAccent else colors.textSecondary,
-                                modifier = Modifier.size(20.dp)
-                            )
-                            Spacer(modifier = Modifier.height(6.dp))
-                            Text(
-                                text = mode.title.substringBefore(" "),
-                                color = if (isSelected) colors.textPrimary else colors.textSecondary,
-                                fontSize = 12.sp,
-                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
-                                maxLines = 1
-                            )
-                        }
-                    }
-                }
+                Text(
+                    text = "Renkler sistem duvar kâğıdından alınır. Arayüz, dinamik Material 3 paleti ve gerçek bulanık cam yüzeyleri kullanır.",
+                    color = colors.textSecondary,
+                    fontSize = 12.sp
+                )
             }
         }
     }
@@ -613,13 +541,18 @@ private fun IrisToggleCard(
     Surface(
         modifier = Modifier
             .fillMaxWidth()
+            .liquidGlassSurface(
+                shape = RoundedCornerShape(24.dp),
+                tint = colors.cardSurface,
+                borderColor = colors.cardBorder,
+                blurRadius = 26.dp
+            )
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null
             ) { onCheckedChange(!checked) },
         shape = RoundedCornerShape(24.dp),
-        color = colors.cardSurface,
-        border = BorderStroke(1.dp, colors.cardBorder)
+        color = Color.Transparent
     ) {
         Row(
             modifier = Modifier
@@ -705,10 +638,15 @@ private fun IrisCameraContent(
                 .fillMaxWidth()
                 .statusBarsPadding()
                 .padding(horizontal = 20.dp, vertical = 16.dp)
-                .align(Alignment.TopCenter),
+                .align(Alignment.TopCenter)
+                .liquidGlassSurface(
+                    shape = RoundedCornerShape(24.dp),
+                    tint = colors.cardSurface.copy(alpha = 0.62f),
+                    borderColor = colors.cardBorder,
+                    blurRadius = 28.dp
+                ),
             shape = RoundedCornerShape(24.dp),
-            color = colors.cardSurface.copy(alpha = 0.85f),
-            border = BorderStroke(1.dp, colors.cardBorder)
+            color = Color.Transparent
         ) {
             Text(
                 text = statusText,
@@ -793,11 +731,16 @@ private fun ActivePillButton(
     Surface(
         modifier = modifier
             .height(64.dp)
+            .liquidGlassSurface(
+                shape = CircleShape,
+                tint = colors.cardSurface.copy(alpha = 0.40f),
+                borderColor = colors.cardBorder,
+                blurRadius = 24.dp
+            )
             .clip(CircleShape)
             .clickable(onClick = onClick),
         shape = CircleShape,
-        color = colors.cardSurface.copy(alpha = 0.92f),
-        border = BorderStroke(1.5.dp, colors.cardBorder)
+        color = Color.Transparent
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 24.dp),
@@ -828,11 +771,16 @@ private fun ScallopedIconButton(
     Surface(
         modifier = modifier
             .size(66.dp)
+            .liquidGlassSurface(
+                shape = scallopedShape,
+                tint = colors.cardSurface.copy(alpha = 0.40f),
+                borderColor = colors.cardBorder,
+                blurRadius = 24.dp
+            )
             .clip(scallopedShape)
             .clickable(onClick = onClick),
         shape = scallopedShape,
-        color = colors.cardSurface.copy(alpha = 0.92f),
-        border = BorderStroke(1.5.dp, colors.cardBorder)
+        color = Color.Transparent
     ) {
         Box(contentAlignment = Alignment.Center) {
             Icon(
