@@ -88,8 +88,9 @@ class IdentityMemoryStore(context: Context) {
             val storedFaceSamples = json.optJSONArray("faceSamples") ?: JSONArray()
             for (index in 0 until storedFaceSamples.length()) {
                 val item = storedFaceSamples.optJSONObject(index) ?: continue
-                val vector = item.floatArray("vector") ?: continue
-                if (validVector(vector) &&
+                val vector = item.floatArray("vector", MAX_FACE_FEATURE_DIMENSION) ?: continue
+                if (validVector(vector, MAX_FACE_FEATURE_DIMENSION) &&
+                    vector.size == FaceShapeDescriptor.FEATURE_SIZE &&
                     (faceSamples.isEmpty() || vector.size == faceSamples.first().size)
                 ) faceSamples += vector
             }
@@ -136,7 +137,9 @@ class IdentityMemoryStore(context: Context) {
             )
         }
         val faceSamples = JSONArray()
-        snapshot.faceSamples.filter { validVector(it) }.takeLast(MAX_FACE_SAMPLES).forEach { vector ->
+        snapshot.faceSamples
+            .filter { validVector(it, MAX_FACE_FEATURE_DIMENSION) && it.size == FaceShapeDescriptor.FEATURE_SIZE }
+            .takeLast(MAX_FACE_SAMPLES).forEach { vector ->
             faceSamples.put(JSONObject().put("vector", vector.toJson()))
         }
         val json = JSONObject()
@@ -197,20 +200,26 @@ class IdentityMemoryStore(context: Context) {
         return generator.generateKey()
     }
 
-    private fun JSONObject.floatArray(key: String): FloatArray? {
+    private fun JSONObject.floatArray(
+        key: String,
+        maxDimension: Int = MAX_FEATURE_DIMENSION
+    ): FloatArray? {
         val array = optJSONArray(key) ?: return null
-        if (array.length() !in 1..MAX_FEATURE_DIMENSION) return null
+        if (array.length() !in 1..maxDimension) return null
         return FloatArray(array.length()) { index ->
             array.optDouble(index, Double.NaN).toFloat()
-        }.takeIf { validVector(it) }
+        }.takeIf { validVector(it, maxDimension) }
     }
 
     private fun FloatArray.toJson(): JSONArray = JSONArray().also { array ->
         forEach { array.put(it.toDouble()) }
     }
 
-    private fun validVector(vector: FloatArray): Boolean =
-        vector.isNotEmpty() && vector.size <= MAX_FEATURE_DIMENSION &&
+    private fun validVector(
+        vector: FloatArray,
+        maxDimension: Int = MAX_FEATURE_DIMENSION
+    ): Boolean =
+        vector.isNotEmpty() && vector.size <= maxDimension &&
             vector.all { it.isFinite() }
 
     companion object {
@@ -219,8 +228,9 @@ class IdentityMemoryStore(context: Context) {
         private const val TRANSFORMATION = "AES/GCM/NoPadding"
         private const val IV_LENGTH = 12
         private const val TAG_BITS = 128
-        private const val FORMAT_VERSION = 2
+        private const val FORMAT_VERSION = 3
         private const val MAX_FEATURE_DIMENSION = 512
+        private const val MAX_FACE_FEATURE_DIMENSION = 2048
         private const val MAX_LEARNED_PAIRS = 31
         private const val MAX_FACE_SAMPLES = 31
         private const val MAX_AGE_MS = 30L * 24L * 60L * 60L * 1000L
