@@ -266,8 +266,8 @@ class MainActivity : ComponentActivity() {
                             Text(identityResetError.orEmpty(), color = Color(0xFFFFAAA3))
                         }
                         Text(
-                            "Kayıt ve eşleşme şu anda deneysel RGB görsel tanımlayıcıyla çalışır. " +
-                                "Bu sürüm doğrulanmış iris biyometrisi veya güvenlik kimlik doğrulaması değildir.",
+                            "Iris ID, yüzün 468 noktalı geometrik profilini karşılaştırır. Göz bebeği takibi, kafa açısı ve cihaz yön sensörleri ekrana bakışı tahmin eder. " +
+                                "Bu deneysel prototip doğrulanmış biyometrik güvenlik doğrulaması değildir.",
                             color = palette.muted
                         )
                         if (enrolled && !identityEngine.hasFaceIdentityProfile) {
@@ -1036,13 +1036,11 @@ private fun IapTestScreen(
                         identityEngine.collectEnrollmentFrame(frame)
                     } else identityEngine.enrollmentSampleCount
 
-                    val evaluation = identityEngine.evaluate(frame)
+                    val evaluation = identityEngine.evaluate(frame, includeFaceIdentity = false)
                     val faceIdentityCandidates = frame.faceObservations.map { observation ->
                         identityEngine.evaluateFaceIdentity(
-                            observation.eyes,
-                            frame.frameWidth,
-                            frame.frameHeight,
-                            observation.identityDescriptor
+                            observation.identityDescriptor,
+                            observation.attention.headYawProxy
                         )
                     }
                     val verifiedOwnerIndex = faceIdentityCandidates.indexOfFirst {
@@ -1094,28 +1092,36 @@ private fun IapTestScreen(
                     val hasConfirmedUser = decisionsByFaceIndex.any {
                         it == NativeIdentityEngine.DECISION_USER
                     }
+                    val confirmedStrangerCount = decisionsByFaceIndex.count {
+                        it == NativeIdentityEngine.DECISION_STRANGER
+                    }
                     val displayDecision = when {
                         hasConfirmedUser -> NativeIdentityEngine.DECISION_USER
-                        frame.faceCount > 1 -> NativeIdentityEngine.DECISION_UNKNOWN
-                        else -> evaluation.decision
+                        confirmedStrangerCount > 0 -> NativeIdentityEngine.DECISION_STRANGER
+                        frame.faceCount == 1 -> decisionsByFaceIndex.singleOrNull()
+                            ?: NativeIdentityEngine.DECISION_UNKNOWN
+                        else -> NativeIdentityEngine.DECISION_UNKNOWN
                     }
-                    val label = when (displayDecision) {
-                        NativeIdentityEngine.DECISION_USER ->
-                            if (frame.faceCount > 1) "USER · çoklu kişi arasında eşleşti"
-                            else "USER · deneysel göz eşleşmesi"
-                        NativeIdentityEngine.DECISION_STRANGER -> "STRANGER · eşleşmeyen göz profili"
-                        else -> when {
-                            !identityEngine.isEnrolled -> "UNKNOWN · Iris ID kaydı bekleniyor"
-                            frame.faceCount > 1 ->
-                                "UNKNOWN · çoklu kişi içinde kullanıcı eşleşmesi bekleniyor"
-                            evaluation.faceContinuity -> "UNKNOWN · göz doğrulaması bekleniyor"
-                            evaluation.faceGeometryChanged -> "UNKNOWN · yüz konumu değişti"
-                            else -> "UNKNOWN · güvenilir karar yok"
-                        }
+                    val label = when {
+                        !identityEngine.isEnrolled ->
+                            "UNKNOWN · Iris ID kaydı bekleniyor"
+                        hasConfirmedUser && confirmedStrangerCount > 0 ->
+                            "USER · ayrıca " + confirmedStrangerCount + " STRANGER"
+                        hasConfirmedUser && frame.faceCount > 1 ->
+                            "USER · çoklu kişi arasında eşleşti"
+                        displayDecision == NativeIdentityEngine.DECISION_USER ->
+                            "USER · yüz profili eşleşti"
+                        displayDecision == NativeIdentityEngine.DECISION_STRANGER ->
+                            "STRANGER · yüz profili eşleşmedi"
+                        frame.faceCount > 1 ->
+                            "UNKNOWN · yüz profilleri karşılaştırılıyor"
+                        evaluation.faceContinuity ->
+                            "UNKNOWN · yüz eşleşmesi yeniden doğrulanıyor"
+                        else -> "UNKNOWN · yüz verisi yeterince net değil"
                     }
 
                     val now = System.currentTimeMillis()
-                    val signature = evaluation.decision.toString() + ":" +
+                    val signature = displayDecision.toString() + ":" +
                         evaluation.leftDecision.toString() + ":" + evaluation.rightDecision.toString()
                     val shouldLog = identityEngine.isEnrolled && (
                         signature != lastLoggedSignature ||
@@ -1127,7 +1133,7 @@ private fun IapTestScreen(
                             DecisionLogEntry(
                                 id = "",
                                 timestampMs = now,
-                                decision = evaluation.decision,
+                                decision = displayDecision,
                                 leftDecision = evaluation.leftDecision,
                                 rightDecision = evaluation.rightDecision,
                                 leftSimilarity = evaluation.leftSimilarity,
@@ -1197,9 +1203,9 @@ private fun IapTestScreen(
                         attentionStatus = attentionLine
                         identityStatus = if (isCollecting) {
                             if (count >= 10) {
-                                "KAYIT HAZIR · " + count + " örnek"
+                                "KAYIT HAZIR · " + count + " yüz + göz örneği"
                             } else {
-                                "KAYIT · " + count + "/10 kaliteli örnek"
+                                "KAYIT · " + count + "/10 kaliteli yüz + göz örneği"
                             }
                         } else label
                         eyeMarkers = markers
@@ -1364,7 +1370,7 @@ private fun IapTestScreen(
                 Text(
                     if (!cameraGranted) "Başlamak için ön kamera izni ver."
                     else if (enrollmentProgress >= 10) "Kayıt hazır. Devam etmek için tamamla."
-                    else "Telefonu göz hizasında tut ve kameraya bak. Başını hafifçe sağa ve sola çevir.",
+                    else "Kameraya bakarken başını yavaşça sağa, sola ve biraz yukarı-aşağı çevir. Farklı yüz açılarını kaydediyoruz.",
                     color = Color.White.copy(alpha = 0.78f),
                     style = MaterialTheme.typography.bodySmall
                 )
@@ -1380,7 +1386,7 @@ private fun IapTestScreen(
                     )
                 }
                 Text(
-                    "${enrollmentProgress.coerceAtMost(10)} / 10 göz örneği",
+                    "${enrollmentProgress.coerceAtMost(10)} / 10 yüz + göz örneği",
                     color = Color(0xFF9EDFF5),
                     style = MaterialTheme.typography.labelMedium
                 )
@@ -1433,7 +1439,7 @@ private fun IapTestScreen(
                     }
                 }
                 Text(
-                    "Göz verileri cihazında işlenir. Fotoğraflar uygulamada saklanmaz veya sunucuya gönderilmez.",
+                    "Yüz ve göz özellikleri cihazında işlenir. Fotoğraflar saklanmaz veya sunucuya gönderilmez.",
                     color = Color.White.copy(alpha = 0.56f),
                     style = MaterialTheme.typography.labelSmall
                 )
@@ -1477,7 +1483,7 @@ private fun IapTestScreen(
                             onEnrollmentChanged(true)
                             identityStatus = "USER · sol ve sağ göz profilleri kaydedildi"
                         } else {
-                            identityStatus = "UNKNOWN · iki gözden 10 kaliteli örnek gerekli (" +
+                            identityStatus = "UNKNOWN · yüz ve iki gözden 10 kaliteli örnek gerekli (" +
                                 enrollmentProgress + "/10)"
                         }
                     }
