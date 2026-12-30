@@ -1,6 +1,7 @@
 package com.nevruz.edelweiss.iap.core.vision
 
 import android.os.SystemClock
+import kotlin.math.abs
 import kotlin.math.sqrt
 
 data class IdentityEvaluation(
@@ -56,7 +57,7 @@ class NativeIdentityEngine(
     var enrollmentSampleCount: Int = 0
         private set
     val hasFaceIdentityProfile: Boolean
-        @Synchronized get() = faceSamples.isNotEmpty()
+        @Synchronized get() = faceSamples.any(FaceShapeDescriptor::isCompatible)
 
     private val leftEnrollmentSamples = mutableListOf<FloatArray>()
     private val rightEnrollmentSamples = mutableListOf<FloatArray>()
@@ -103,7 +104,7 @@ class NativeIdentityEngine(
         ) return enrollmentSampleCount
         val leftFeature = left.rgbFeature ?: return enrollmentSampleCount
         val rightFeature = right.rgbFeature ?: return enrollmentSampleCount
-        if (faceDescriptor.isEmpty() || faceDescriptor.any { !it.isFinite() }) {
+        if (!FaceShapeDescriptor.isCompatible(faceDescriptor)) {
             return enrollmentSampleCount
         }
 
@@ -139,7 +140,8 @@ class NativeIdentityEngine(
     @Synchronized
     fun finishEnrollment(): Boolean {
         if (!isCollectingEnrollment || enrollmentSampleCount < REQUIRED_ENROLLMENT_SAMPLES ||
-            enrollmentFaceSamples.size < REQUIRED_ENROLLMENT_SAMPLES
+            enrollmentFaceSamples.size < REQUIRED_ENROLLMENT_SAMPLES ||
+            enrollmentFaceSamples.any { !FaceShapeDescriptor.isCompatible(it) }
         ) return false
 
         val leftMean = normalizedMean(leftEnrollmentSamples) ?: return false
@@ -211,66 +213,48 @@ class NativeIdentityEngine(
     }
 
     /**
-     * Evaluates one tracked person's own eye pair and enrolled facial shape.
-     * Eye evidence is accepted only when the face profile also agrees. When
-     * reliable eye data is absent, the face-shape profile is the fallback.
-     * This is experimental geometry, not a validated biometric recognizer.
+     * Face identity is decided from the complete 468-point face mesh first.
+     * Eye/pupil position and head angle are evaluated later for screen attention;
+     * they must not turn a known owner into STRANGER.
+     *
+     * At strong yaw, a clear owner match can still pass, but a mismatch alone
+     * is not enough to label STRANGER because pose may distort landmarks.
      */
     @Synchronized
     fun evaluateFaceIdentity(
-        eyes: List<IrisEyePoint>,
-        frameWidth: Int,
-        frameHeight: Int,
-        faceDescriptor: FloatArray? = null
+        faceDescriptor: FloatArray?,
+        headYawProxy: Float = 0f
     ): Int {
-        if (!isEnrolled || frameWidth <= 0 || frameHeight <= 0 || faceSamples.isEmpty()) {
-            return DECISION_UNKNOWN
-        }
-
-        val faceDecision = evaluateFaceShape(faceDescriptor)
-        val left = eyes.firstOrNull { it.side == 0 }
-        val right = eyes.firstOrNull { it.side == 1 }
-        val hasReliableEyePair = left != null && right != null &&
-            IrisCaptureQualityEvaluator.isEyeUsable(left) &&
-            IrisCaptureQualityEvaluator.isEyeUsable(right) &&
-            left.rgbFeature != null && right.rgbFeature != null
-
-        // Facial geometry is a fallback rejection signal, not sufficient proof
-        // that a person is the enrolled owner. Similar-looking relatives can share
-        // broad landmark geometry; without a usable paired-eye comparison, never
-        // promote a face-only match to USER.
-        if (!hasReliableEyePair) return faceOnlyDecision(faceDecision)
-
-        val leftSimilarity = NativeBridge.identityEngineSimilarity(leftHandle, left!!.rgbFeature!!)
-        val rightSimilarity = NativeBridge.identityEngineSimilarity(rightHandle, right!!.rgbFeature!!)
-        if (!leftSimilarity.isFinite() || !rightSimilarity.isFinite()) return faceDecision
-
-        val pairedEyeMatch = leftSimilarity >= PAIRED_EYE_OWNER_THRESHOLD &&
-            rightSimilarity >= PAIRED_EYE_OWNER_THRESHOLD
-
-        return when {
-            faceDecision == DECISION_USER && pairedEyeMatch -> DECISION_USER
-            faceDecision == DECISION_STRANGER && !pairedEyeMatch -> DECISION_STRANGER
-            else -> DECISION_UNKNOWN
-        }
+        if (!isEnrolled || !hasFaceIdentityProfile ||
+            !FaceShapeDescriptor.isCompatible(faceDescriptor) ||
+            !headYawProxy.isFinite()
+        ) return DECISION_UNKNOWN
+        return evaluateFaceShape(faceDescriptor, headYawProxy)
     }
 
-    private fun evaluateFaceShape(descriptor: FloatArray?): Int {
-        if (descriptor == null || descriptor.isEmpty() || faceSamples.isEmpty()) {
+    private fun evaluateFaceShape(descriptor: FloatArray?, headYawProxy: Float): Int {
+        if (!FaceShapeDescriptor.isCompatible(descriptor) || faceSamples.isEmpty()) {
             return DECISION_UNKNOWN
         }
-        val nearestDistance = faceSamples.mapNotNull {
-            FaceShapeDescriptor.distance(it, descriptor)
-        }.minOrNull() ?: return DECISION_UNKNOWN
+        val nearestDistance = faceSamples.asSequence()
+            .filter { FaceShapeDescriptor.isCompatible(it) }
+            .mapNotNull { FaceShapeDescriptor.distance(it, descriptor!!) }
+            .minOrNull() ?: return DECISION_UNKNOWN
+
         return when {
             nearestDistance <= FACE_OWNER_MAX_DISTANCE -> DECISION_USER
-            nearestDistance >= FACE_STRANGER_MIN_DISTANCE -> DECISION_STRANGER
+            abs(headYawProxy) <= MAX_STRANGER_YAW_PROXY &&
+                nearestDistance >= FACE_STRANGER_MIN_DISTANCE -> DECISION_STRANGER
             else -> DECISION_UNKNOWN
         }
     }
 
     @Synchronized
-    fun evaluate(frame: IrisFrameResult, environmentCode: Int = 0): IdentityEvaluation {
+    fun evaluate(
+        frame: IrisFrameResult,
+        environmentCode: Int = 0,
+        includeFaceIdentity: Boolean = true
+    ): IdentityEvaluation {
         if (stateHandle == 0L) return IdentityEvaluation(
             DECISION_UNKNOWN, DECISION_UNKNOWN, DECISION_UNKNOWN, STATE_IDLE, null, null, false, null
         )
@@ -309,12 +293,10 @@ class NativeIdentityEngine(
         )
 
         var decision = output.getOrNull(0) ?: DECISION_UNKNOWN
-        if (frame.faceCount == 1) {
+        if (includeFaceIdentity && frame.faceCount == 1) {
             val person = frame.faceObservations.singleOrNull()
             decision = person?.let {
-                evaluateFaceIdentity(
-                    it.eyes, frame.frameWidth, frame.frameHeight, it.identityDescriptor
-                )
+                evaluateFaceIdentity(it.identityDescriptor, it.attention.headYawProxy)
             } ?: DECISION_UNKNOWN
         }
         var learned = false
@@ -495,7 +477,11 @@ class NativeIdentityEngine(
         learnedPairs.clear()
         learnedPairs.addAll(snapshot.learnedPairs)
         faceSamples.clear()
-        faceSamples.addAll(snapshot.faceSamples.map { it.copyOf() })
+        faceSamples.addAll(
+            snapshot.faceSamples
+                .filter(FaceShapeDescriptor::isCompatible)
+                .map { it.copyOf() }
+        )
         if (rebuildEyeMemories()) {
             isEnrolled = true
         } else {
@@ -590,8 +576,7 @@ class NativeIdentityEngine(
         const val DECISION_USER = 1
         const val DECISION_STRANGER = 2
 
-        internal fun faceOnlyDecision(faceDecision: Int): Int =
-            if (faceDecision == DECISION_STRANGER) DECISION_STRANGER else DECISION_UNKNOWN
+        internal fun faceOnlyDecision(faceDecision: Int): Int = faceDecision
 
         private const val STATE_IDLE = 0
         private const val SINGLE_EYE_OWNER_THRESHOLD = 0.80f
@@ -600,6 +585,7 @@ class NativeIdentityEngine(
         // Eye-span-normalized experimental geometry limits; validate empirically.
         private const val FACE_OWNER_MAX_DISTANCE = 0.020f
         private const val FACE_STRANGER_MIN_DISTANCE = 0.055f
+        private const val MAX_STRANGER_YAW_PROXY = 0.18f
         private const val REQUIRED_ENROLLMENT_SAMPLES = 10
         private const val MAX_ENROLLMENT_SAMPLES = 30
         private const val ENROLLMENT_SAMPLE_INTERVAL_MS = 450L
