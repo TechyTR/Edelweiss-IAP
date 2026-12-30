@@ -2,6 +2,7 @@ package com.nevruz.edelweiss.iap.core.camera
 
 import android.content.res.Configuration
 import android.graphics.Bitmap
+import android.graphics.Matrix
 import android.view.Surface
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.ImageAnalysis
@@ -156,7 +157,14 @@ fun AdaptiveCameraPreview(
             object : ImageCapture.OnImageCapturedCallback() {
                 override fun onCaptureSuccess(image: ImageProxy) {
                     try {
-                        val bitmap = image.toBitmap()
+                        val source = image.toBitmap()
+                        val rotation = image.imageInfo.rotationDegrees
+                        val bitmap = if (rotation == 0) source else {
+                            Bitmap.createBitmap(
+                                source, 0, 0, source.width, source.height,
+                                Matrix().apply { postRotate(rotation.toFloat()) }, true
+                            ).also { if (it !== source) source.recycle() }
+                        }
                         currentOnHighResolutionCapture(bitmap)
                     } catch (error: Exception) {
                         currentOnCaptureError(error)
