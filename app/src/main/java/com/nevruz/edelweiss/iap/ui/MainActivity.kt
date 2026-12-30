@@ -1339,10 +1339,16 @@ private fun IapTestScreen(
                                             "İris dokusu yeterince ayrıntılı değil. Arka kameranın 1x ana lensini, mesafeyi ve ışığı kontrol et."
                                     }
                                 } else {
+                                    val previousCounts = biometricStore.irisCount(0) to biometricStore.irisCount(1)
                                     val counts = biometricStore.addIrisDescriptors(descriptors)
+                                    val addedDistinctSamples =
+                                        counts.first > previousCounts.first && counts.second > previousCounts.second
                                     withContext(Dispatchers.Main) {
-                                        highResolutionCaptureStatus =
+                                        highResolutionCaptureStatus = if (addedDistinctSamples) {
                                             "Yüksek detaylı iris örnekleri · sol ${counts.first}/5 · sağ ${counts.second}/5 · ${bitmap.width}×${bitmap.height}"
+                                        } else {
+                                            "Bu kare önceki iris örneğine çok benziyor. Başınızı az miktarda değiştirip tekrar çekin."
+                                        }
                                         if (counts.first >= 5 && counts.second >= 5) {
                                             captureStage = "FACE"
                                             speechEngine.speak(
@@ -1352,9 +1358,11 @@ private fun IapTestScreen(
                                                 "iap-iris-complete"
                                             )
                                         }
-                                        val vibrator = context.getSystemService(Vibrator::class.java)
-                                        if (vibrator?.hasVibrator() == true) {
-                                            vibrator.vibrate(VibrationEffect.createOneShot(55L, 90))
+                                        if (addedDistinctSamples) {
+                                            val vibrator = context.getSystemService(Vibrator::class.java)
+                                            if (vibrator?.hasVibrator() == true) {
+                                                vibrator.vibrate(VibrationEffect.createOneShot(55L, 90))
+                                            }
                                         }
                                     }
                                 }
