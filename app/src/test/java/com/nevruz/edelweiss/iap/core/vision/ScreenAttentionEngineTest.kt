@@ -5,12 +5,11 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ScreenAttentionEngineTest {
-    @Test fun strangerLabelRequiresThreeConsecutiveFramesPerTrack() {
+    @Test fun strangerLabelRequiresTwoConsecutiveFramesPerTrack() {
         val tracker = FaceIdentityDecisionStabilizer()
         val stranger = NativeIdentityEngine.DECISION_STRANGER
         assertEquals(NativeIdentityEngine.DECISION_UNKNOWN, tracker.update(11L, stranger, 100L))
-        assertEquals(NativeIdentityEngine.DECISION_UNKNOWN, tracker.update(11L, stranger, 300L))
-        assertEquals(NativeIdentityEngine.DECISION_STRANGER, tracker.update(11L, stranger, 500L))
+        assertEquals(NativeIdentityEngine.DECISION_STRANGER, tracker.update(11L, stranger, 300L))
     }
 
     @Test fun strangerEvidenceNeverTransfersBetweenFaceTracks() {
@@ -34,16 +33,34 @@ class ScreenAttentionEngineTest {
         assertEquals(NativeIdentityEngine.DECISION_UNKNOWN, tracker.update(11L, stranger, 400L))
     }
 
-    @Test fun userDecisionRequiresThreeConsecutiveFramesAndIsTrackScoped() {
+    @Test fun userDecisionRequiresTwoConsecutiveFramesAndIsTrackScoped() {
         val tracker = FaceIdentityDecisionStabilizer()
         val user = NativeIdentityEngine.DECISION_USER
         assertEquals(NativeIdentityEngine.DECISION_UNKNOWN, tracker.update(11L, user, 100L))
-        assertEquals(NativeIdentityEngine.DECISION_UNKNOWN, tracker.update(11L, user, 250L))
-        assertEquals(user, tracker.update(11L, user, 400L))
+        assertEquals(user, tracker.update(11L, user, 250L))
         assertEquals(
             NativeIdentityEngine.DECISION_UNKNOWN,
-            tracker.update(22L, NativeIdentityEngine.DECISION_UNKNOWN, 400L)
+            tracker.update(22L, NativeIdentityEngine.DECISION_UNKNOWN, 250L)
         )
+    }
+
+    @Test fun unknownFramesPreserveTheConfirmedIdentityOnTheSameTrack() {
+        val tracker = FaceIdentityDecisionStabilizer()
+        val user = NativeIdentityEngine.DECISION_USER
+        assertEquals(NativeIdentityEngine.DECISION_UNKNOWN, tracker.update(11L, user, 100L))
+        assertEquals(user, tracker.update(11L, user, 200L))
+        assertEquals(user, tracker.update(11L, NativeIdentityEngine.DECISION_UNKNOWN, 300L))
+        assertEquals(user, tracker.update(11L, NativeIdentityEngine.DECISION_UNKNOWN, 1_000L))
+    }
+
+    @Test fun confirmedUserIsNotReplacedByOneContradictoryFrame() {
+        val tracker = FaceIdentityDecisionStabilizer()
+        val user = NativeIdentityEngine.DECISION_USER
+        val stranger = NativeIdentityEngine.DECISION_STRANGER
+        tracker.update(11L, user, 100L)
+        assertEquals(user, tracker.update(11L, user, 200L))
+        assertEquals(user, tracker.update(11L, stranger, 300L))
+        assertEquals(stranger, tracker.update(11L, stranger, 400L))
     }
 
     private fun directFace() = FaceAttentionObservation(
