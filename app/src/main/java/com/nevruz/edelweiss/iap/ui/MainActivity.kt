@@ -212,7 +212,7 @@ class MainActivity : ComponentActivity() {
                             .fillMaxSize()
                             .hapticTapFeedback(lightHaptic)
                     ) {
-                when (page) {                when (page) {
+                when (page) {
                     IapPage.HOME -> IrisAppScreen(
                         initialTheme = IrisThemeMode.MATERIAL,
                         onThemeSelected = {
@@ -460,6 +460,8 @@ logRepository = decisionLog,
                             color = palette.muted
                         )
                         }
+                    }
+                }
                     }
                 }
             }
