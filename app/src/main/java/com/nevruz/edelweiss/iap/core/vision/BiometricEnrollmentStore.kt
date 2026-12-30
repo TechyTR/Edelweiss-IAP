@@ -20,6 +20,7 @@ import javax.crypto.spec.GCMParameterSpec
  */
 class BiometricEnrollmentStore(context: Context) {
     private val file = File(context.applicationContext.filesDir, "iap_biometric_samples.bin")
+    @Volatile private var cachedFacePoseDescriptors: List<FloatArray>? = null
 
     @Synchronized
     fun irisCount(eyeSide: Int): Int = load().optJSONArray(eyeKey(eyeSide))?.length() ?: 0
@@ -35,6 +36,29 @@ class BiometricEnrollmentStore(context: Context) {
         val pitch = pose.optDouble("pitch", Double.NaN).toFloat()
         return if (yaw.isFinite() && pitch.isFinite()) yaw to pitch else null
     }
+
+    @Synchronized
+    fun facePoseDescriptors(): List<FloatArray> {
+        cachedFacePoseDescriptors?.let { return it.map(FloatArray::copyOf) }
+        val poses = load().optJSONObject("facePoses") ?: return emptyList()
+        val descriptors = mutableListOf<FloatArray>()
+        for (bucket in FACE_POSE_BUCKETS) {
+            val samples = poses.optJSONArray(bucket) ?: continue
+            for (index in 0 until samples.length()) {
+                val array = samples.optJSONArray(index) ?: continue
+                if (array.length() != FaceShapeDescriptor.FEATURE_SIZE) continue
+                val vector = FloatArray(array.length()) { i ->
+                    array.optDouble(i, Double.NaN).toFloat()
+                }
+                if (vector.all { it.isFinite() }) descriptors += vector
+            }
+        }
+        cachedFacePoseDescriptors = descriptors
+        return descriptors.map(FloatArray::copyOf)
+    }
+
+    @Synchronized
+    fun hasFacePoseProfile(): Boolean = facePoseDescriptors().isNotEmpty()
 
     @Synchronized
     fun saveNeutralPose(yaw: Float, pitch: Float) {
@@ -72,13 +96,32 @@ class BiometricEnrollmentStore(context: Context) {
         val json = load()
         val poses = json.optJSONObject("facePoses") ?: JSONObject().also { json.put("facePoses", it) }
         val samples = poses.optJSONArray(bucket) ?: JSONArray().also { poses.put(bucket, it) }
-        if (samples.length() < REQUIRED_POSE_SAMPLES) samples.put(vector.toJson())
-        save(json)
+        if (samples.length() < REQUIRED_POSE_SAMPLES) {
+            for (index in 0 until samples.length()) {
+                val existingJson = samples.optJSONArray(index) ?: continue
+                if (existingJson.length() != vector.size) continue
+                var squaredDistance = 0.0
+                for (i in vector.indices) {
+                    val delta = vector[i].toDouble() - existingJson.optDouble(i, Double.NaN)
+                    if (!delta.isFinite()) {
+                        squaredDistance = Double.POSITIVE_INFINITY
+                        break
+                    }
+                    squaredDistance += delta * delta
+                }
+                val rmsDistance = kotlin.math.sqrt(squaredDistance / vector.size).toFloat()
+                if (rmsDistance < MIN_FACE_SAMPLE_DISTANCE) return samples.length()
+            }
+            samples.put(vector.toJson())
+            save(json)
+            cachedFacePoseDescriptors = null
+        }
         return facePoseCount(bucket)
     }
 
     @Synchronized
     fun clear() {
+        cachedFacePoseDescriptors = null
         file.delete()
     }
 
@@ -155,6 +198,7 @@ class BiometricEnrollmentStore(context: Context) {
         const val REQUIRED_IRIS_SAMPLES = 5
         const val REQUIRED_POSE_SAMPLES = 5
         const val MIN_TEXTURE_QUALITY = 0.20f
+        const val MIN_FACE_SAMPLE_DISTANCE = 0.0001f
         const val FORMAT_VERSION = 1
         const val ANDROID_KEYSTORE = "AndroidKeyStore"
         const val KEY_ALIAS = "iap.biometric.samples.aes.v1"
