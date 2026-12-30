@@ -106,7 +106,7 @@ fun Modifier.hapticTapFeedback(onTap: () -> Unit): Modifier {
                 pass = PointerEventPass.Initial
             )
             var moved = false
-            var consumedTap = false
+            var consumedByChild = down.isConsumed
 
             while (true) {
                 val event = awaitPointerEvent(PointerEventPass.Main)
@@ -114,14 +114,12 @@ fun Modifier.hapticTapFeedback(onTap: () -> Unit): Modifier {
                 if ((change.position - down.position).getDistance() > touchSlop) {
                     moved = true
                 }
-                if (change.changedToUpIgnoreConsumed()) {
-                    consumedTap = change.isConsumed
-                    break
-                }
+                if (change.isConsumed) consumedByChild = true
+                if (change.changedToUpIgnoreConsumed()) break
                 if (!change.pressed) break
             }
 
-            if (!moved && consumedTap) onTap()
+            if (!moved && consumedByChild) onTap()
         }
     }
 }
