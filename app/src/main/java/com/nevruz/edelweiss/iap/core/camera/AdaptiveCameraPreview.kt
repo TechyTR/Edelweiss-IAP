@@ -1,0 +1,176 @@
+package com.nevruz.edelweiss.iap.core.camera
+
+import android.content.res.Configuration
+import android.graphics.Bitmap
+import android.view.Surface
+import androidx.camera.core.CameraSelector
+import androidx.camera.core.ImageAnalysis
+import androidx.camera.core.ImageCapture
+import androidx.camera.core.ImageProxy
+import androidx.camera.core.Preview
+import androidx.camera.core.resolutionselector.ResolutionSelector
+import androidx.camera.core.resolutionselector.ResolutionStrategy
+import androidx.camera.lifecycle.ProcessCameraProvider
+import androidx.camera.view.PreviewView
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.nevruz.edelweiss.iap.core.vision.IrisLandmarkAnalyzer
+import java.util.concurrent.Executors
+
+/**
+ * Live analysis remains deliberately lightweight (640x480); still capture uses
+ * ImageCapture's highest available resolution. The actual size is device and
+ * camera-session dependent and must be measured from the returned Bitmap.
+ */
+@Composable
+fun AdaptiveCameraPreview(
+    modifier: Modifier = Modifier,
+    lensFacing: Int,
+    captureRequestId: Int,
+    onIrisFrame: (com.nevruz.edelweiss.iap.core.vision.IrisFrameResult) -> Unit,
+    onHighResolutionCapture: (Bitmap) -> Unit,
+    onCaptureError: (Exception) -> Unit,
+    onCameraError: (Exception) -> Unit
+) {
+    val context = LocalContext.current
+    val configuration = LocalConfiguration.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val currentOnIrisFrame by rememberUpdatedState(onIrisFrame)
+    val currentOnHighResolutionCapture by rememberUpdatedState(onHighResolutionCapture)
+    val currentOnCaptureError by rememberUpdatedState(onCaptureError)
+    val currentOnCameraError by rememberUpdatedState(onCameraError)
+    val previewView = remember {
+        PreviewView(context).apply {
+            implementationMode = PreviewView.ImplementationMode.COMPATIBLE
+            scaleType = PreviewView.ScaleType.FILL_CENTER
+        }
+    }
+    var imageCapture by remember { mutableStateOf<ImageCapture?>(null) }
+    val mainExecutor = remember(context) { ContextCompat.getMainExecutor(context) }
+
+    DisposableEffect(previewView, lifecycleOwner, configuration.orientation, lensFacing) {
+        val analysisExecutor = Executors.newSingleThreadExecutor()
+        val future = ProcessCameraProvider.getInstance(context)
+        var disposed = false
+        var provider: ProcessCameraProvider? = null
+        var previewUseCase: Preview? = null
+        var analysisUseCase: ImageAnalysis? = null
+        var captureUseCase: ImageCapture? = null
+        var analyzer: IrisLandmarkAnalyzer? = null
+
+        future.addListener({
+            if (disposed) return@addListener
+            try {
+                val cameraProvider = future.get()
+                if (disposed) return@addListener
+
+                val fallbackRotation = if (
+                    configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+                ) Surface.ROTATION_90 else Surface.ROTATION_0
+                val targetRotation = previewView.display?.rotation ?: fallbackRotation
+
+                val preview = Preview.Builder()
+                    .setTargetRotation(targetRotation)
+                    .build()
+                    .also { it.setSurfaceProvider(previewView.surfaceProvider) }
+
+                val analysis = ImageAnalysis.Builder()
+                    .setTargetResolution(android.util.Size(640, 480))
+                    .setTargetRotation(targetRotation)
+                    .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
+                    .build()
+
+                val capture = ImageCapture.Builder()
+                    .setCaptureMode(ImageCapture.CAPTURE_MODE_MAXIMIZE_QUALITY)
+                    .setResolutionSelector(
+                        ResolutionSelector.Builder()
+                            .setResolutionStrategy(ResolutionStrategy.HIGHEST_AVAILABLE_STRATEGY)
+                            .build()
+                    )
+                    .setTargetRotation(targetRotation)
+                    .build()
+
+                val landmarkAnalyzer = IrisLandmarkAnalyzer(
+                    context = context,
+                    onResult = { result -> currentOnIrisFrame(result) },
+                    onError = { error -> currentOnCameraError(error) }
+                )
+                analysis.setAnalyzer(analysisExecutor, landmarkAnalyzer)
+
+                cameraProvider.unbindAll()
+                cameraProvider.bindToLifecycle(
+                    lifecycleOwner,
+                    CameraSelector.Builder().requireLensFacing(lensFacing).build(),
+                    preview,
+                    analysis,
+                    capture
+                )
+
+                previewUseCase = preview
+                analysisUseCase = analysis
+                captureUseCase = capture
+                analyzer = landmarkAnalyzer
+                provider = cameraProvider
+                imageCapture = capture
+            } catch (error: Exception) {
+                analysisUseCase?.clearAnalyzer()
+                analyzer?.close()
+                imageCapture = null
+                currentOnCameraError(error)
+            }
+        }, mainExecutor)
+
+        onDispose {
+            disposed = true
+            imageCapture = null
+            analysisUseCase?.clearAnalyzer()
+            provider?.let { cameraProvider ->
+                val uses = listOfNotNull(previewUseCase, analysisUseCase, captureUseCase)
+                if (uses.isNotEmpty()) cameraProvider.unbind(*uses.toTypedArray())
+            }
+            val toClose = analyzer
+            if (toClose != null && !analysisExecutor.isShutdown) {
+                analysisExecutor.execute { toClose.close() }
+            }
+            analysisExecutor.shutdown()
+        }
+    }
+
+    LaunchedEffect(captureRequestId, imageCapture) {
+        val capture = imageCapture ?: return@LaunchedEffect
+        if (captureRequestId <= 0) return@LaunchedEffect
+        capture.takePicture(
+            mainExecutor,
+            object : ImageCapture.OnImageCapturedCallback() {
+                override fun onCaptureSuccess(image: ImageProxy) {
+                    try {
+                        val bitmap = image.toBitmap()
+                        currentOnHighResolutionCapture(bitmap)
+                    } catch (error: Exception) {
+                        currentOnCaptureError(error)
+                    } finally {
+                        image.close()
+                    }
+                }
+
+                override fun onError(exception: androidx.camera.core.ImageCaptureException) {
+                    currentOnCaptureError(exception)
+                }
+            }
+        )
+    }
+
+    AndroidView(factory = { previewView }, modifier = modifier)
+}
