@@ -40,6 +40,31 @@ object IrisTextureEngine {
         val diameter = eye.diameterPx
         if (!diameter.isFinite() || diameter < MIN_IRIS_DIAMETER_PX) return null
 
+        val native = runCatching {
+            NativeBridge.extractIrisTextureFromBitmap(
+                bitmap, eye.x, eye.y, diameter, eye.qualityScore
+            )
+        }.getOrNull()
+
+        if (native != null && native.size == FEATURE_SIZE + 1) {
+            val quality = native[FEATURE_SIZE]
+            if (quality >= 0.20f && quality.isFinite()) {
+                return IrisTextureDescriptor(
+                    eyeSide = eye.side,
+                    vector = native.copyOfRange(0, FEATURE_SIZE),
+                    irisDiameterPx = diameter,
+                    textureQuality = quality
+                )
+            }
+            return null
+        }
+
+        // Safe fallback for devices where native bitmap access is unavailable.
+        return extractEyeKotlin(bitmap, eye)
+    }
+
+    private fun extractEyeKotlin(bitmap: Bitmap, eye: IrisEyePoint): IrisTextureDescriptor? {
+        val diameter = eye.diameterPx
         val centerX = eye.x * bitmap.width
         val centerY = eye.y * bitmap.height
         val radius = diameter * 0.5f
@@ -51,7 +76,6 @@ object IrisTextureEngine {
         val values = FloatArray(FEATURE_SIZE)
         var sum = 0.0
         var sumSquares = 0.0
-        var sampleCount = 0
         val radialStep = (OUTER_RADIUS_RATIO - INNER_RADIUS_RATIO) /
             (RADIAL_BINS + 1).toFloat()
 
@@ -70,13 +94,11 @@ object IrisTextureEngine {
                 values[index] = gradient
                 sum += gradient
                 sumSquares += gradient.toDouble() * gradient
-                sampleCount++
             }
         }
 
-        if (sampleCount != FEATURE_SIZE) return null
-        val mean = (sum / sampleCount).toFloat()
-        val variance = (sumSquares / sampleCount - mean.toDouble() * mean).coerceAtLeast(0.0)
+        val mean = (sum / FEATURE_SIZE).toFloat()
+        val variance = (sumSquares / FEATURE_SIZE - mean.toDouble() * mean).coerceAtLeast(0.0)
         val deviation = sqrt(variance).toFloat()
         if (!deviation.isFinite() || deviation < 0.012f) return null
 
