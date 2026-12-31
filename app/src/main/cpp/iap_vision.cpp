@@ -420,7 +420,7 @@ Java_com_nevruz_edelweiss_iap_core_vision_NativeBridge_extractIrisTextureFromBit
     if (bitmap == nullptr || !std::isfinite(normCenterX) ||
         !std::isfinite(normCenterY) || !std::isfinite(diameterPx) ||
         !std::isfinite(eyeQuality) || normCenterX < 0.0f || normCenterX > 1.0f ||
-        normCenterY < 0.0f || normCenterY > 1.0f || diameterPx < 36.0f) {
+        normCenterY < 0.0f || normCenterY > 1.0f || diameterPx < 24.0f) {
         return nullptr;
     }
 
@@ -499,7 +499,7 @@ Java_com_nevruz_edelweiss_iap_core_vision_NativeBridge_extractIrisTextureFromBit
     const double variance = std::max(
         0.0, sumSquares / static_cast<double>(kFeatureSize) - mean * mean);
     const float deviation = static_cast<float>(std::sqrt(variance));
-    if (!std::isfinite(deviation) || deviation < 0.012f) return nullptr;
+    if (!std::isfinite(deviation) || deviation < 0.008f) return nullptr;
 
     double normalizedEnergy = 0.0;
     for (int i = 0; i < kFeatureSize; ++i) {
@@ -511,7 +511,7 @@ Java_com_nevruz_edelweiss_iap_core_vision_NativeBridge_extractIrisTextureFromBit
     }
     const float quality = std::clamp(deviation / 0.12f, 0.0f, 1.0f) *
                           std::clamp(eyeQuality, 0.0f, 1.0f);
-    if (quality < 0.20f || !std::isfinite(normalizedEnergy)) return nullptr;
+    if (quality < 0.12f || !std::isfinite(normalizedEnergy)) return nullptr;
     feature[kFeatureSize] = quality;
 
     jfloatArray output = env->NewFloatArray(static_cast<jsize>(feature.size()));
