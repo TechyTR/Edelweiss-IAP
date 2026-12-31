@@ -1428,8 +1428,12 @@ private fun IapTestScreen(
                             val poseGuidance = poseTracker.guidance(frame.attentionFaces.singleOrNull())
                             val poseReady = poseGuidance.startsWith("Açı uygun.") ||
                                 poseGuidance.startsWith("Ön açı uygun.")
-                            val captureReady = quality == IrisCaptureQuality.READY &&
-                                (captureStage == "IRIS" || poseReady)
+                            val captureReady = if (captureStage == "IRIS") {
+                                quality == IrisCaptureQuality.READY ||
+                                    quality == IrisCaptureQuality.SINGLE_EYE_READY
+                            } else {
+                                frame.faceCount == 1 && poseReady
+                            }
                             if (captureReady && !captureInFlight) {
                                 autoCaptureReadyFrames++
                                 val captureNow = SystemClock.elapsedRealtime()
@@ -1437,14 +1441,14 @@ private fun IapTestScreen(
                                     captureInFlight = true
                                     lastAutoCaptureAt = captureNow
                                     autoCaptureReadyFrames = 0
-                                    highResolutionCaptureStatus = "Ekran ışığı hazırlanıyor · otomatik yüksek detaylı çekim…"
+                                    highResolutionCaptureStatus = if (
+                                        cameraLensFacing == CameraSelector.LENS_FACING_FRONT
+                                    ) "Ekran ışığı açık · net görüntü bekleniyor…" else "Otomatik yüksek detaylı çekim…"
                                     if (cameraLensFacing == CameraSelector.LENS_FACING_FRONT) {
                                         screenFlashVisible = true
                                         enrollmentScope.launch {
-                                            delay(320L)
+                                            delay(650L)
                                             highResolutionCaptureRequest++
-                                            delay(420L)
-                                            screenFlashVisible = false
                                         }
                                     } else {
                                         highResolutionCaptureRequest++
@@ -1483,7 +1487,7 @@ private fun IapTestScreen(
                                 }
                             } else if (captureStage == "IRIS") {
                                 val descriptors = IrisTextureEngine.extract(bitmap, stillFrame)
-                                if (descriptors.size < 2) {
+                                if (descriptors.isEmpty()) {
                                     withContext(Dispatchers.Main) {
                                         highResolutionCaptureStatus =
                                             "İris dokusu yeterince ayrıntılı değil. Arka kameranın 1x ana lensini, mesafeyi ve ışığı kontrol et."
@@ -1492,12 +1496,12 @@ private fun IapTestScreen(
                                     val previousCounts = biometricStore.irisCount(0) to biometricStore.irisCount(1)
                                     val counts = biometricStore.addIrisDescriptors(descriptors)
                                     val addedDistinctSamples =
-                                        counts.first > previousCounts.first && counts.second > previousCounts.second
+                                        counts.first > previousCounts.first || counts.second > previousCounts.second
                                     withContext(Dispatchers.Main) {
                                         highResolutionCaptureStatus = if (addedDistinctSamples) {
-                                            "Yüksek detaylı iris örnekleri · sol ${counts.first}/5 · sağ ${counts.second}/5 · ${bitmap.width}×${bitmap.height}"
+                                            "İris örneği kaydedildi · sol ${counts.first}/5 · sağ ${counts.second}/5 · ${bitmap.width}×${bitmap.height}"
                                         } else {
-                                            "Bu kare önceki iris örneğine çok benziyor. Başınızı az miktarda değiştirip tekrar çekin."
+                                            "Bu göz örneği önceki kayıtla çok benziyor. Başınızı az miktarda değiştirip tekrar çekin."
                                         }
                                         if (counts.first >= 5 && counts.second >= 5) {
                                             captureStage = "FACE"
@@ -1558,19 +1562,25 @@ private fun IapTestScreen(
                             }
                         } finally {
                             if (!bitmap.isRecycled) bitmap.recycle()
-                            withContext(Dispatchers.Main) { captureInFlight = false }
+                            withContext(Dispatchers.Main) {
+                                captureInFlight = false
+                                screenFlashVisible = false
+                            }
                         }
                     }
                 },
                 onCaptureError = { error ->
                     activity.runOnUiThread {
                         captureInFlight = false
+                        screenFlashVisible = false
                         highResolutionCaptureStatus = error.localizedMessage ?: "Yüksek çözünürlüklü çekim başarısız."
                     }
                 },
                 onCameraError = { error ->
                     activity.runOnUiThread {
                         cameraError = error.localizedMessage ?: "Kamera veya analiz başlatılamadı."
+                        captureInFlight = false
+                        screenFlashVisible = false
                     }
                 }
             )
