@@ -1432,7 +1432,7 @@ private fun IapTestScreen(
                             // decides whether the iris sample is usable; do not block capture
                             // on strict low-resolution preview quality thresholds.
                             val captureReady = if (captureStage == "IRIS") {
-                                frame.faceCount == 1 && frame.eyes.isNotEmpty()
+                                frame.faceCount == 1
                             } else {
                                 frame.faceCount == 1 && poseReady
                             }
