@@ -189,9 +189,10 @@ fun AdaptiveCameraPreview(
         val capture = imageCapture ?: return@LaunchedEffect
         if (captureRequestId <= lastHandledCaptureRequest) return@LaunchedEffect
         lastHandledCaptureRequest = captureRequestId
-        capture.takePicture(
-            captureExecutor,
-            object : ImageCapture.OnImageCapturedCallback() {
+        try {
+            capture.takePicture(
+                captureExecutor,
+                object : ImageCapture.OnImageCapturedCallback() {
                 override fun onCaptureStarted() {
                     currentOnCaptureStarted()
                 }
@@ -214,11 +215,14 @@ fun AdaptiveCameraPreview(
                     }
                 }
 
-                override fun onError(exception: androidx.camera.core.ImageCaptureException) {
-                    currentOnCaptureError(exception)
+                    override fun onError(exception: androidx.camera.core.ImageCaptureException) {
+                        currentOnCaptureError(exception)
+                    }
                 }
-            }
-        )
+            )
+        } catch (error: Exception) {
+            currentOnCaptureError(error)
+        }
     }
 
     AndroidView(factory = { previewView }, modifier = modifier)
