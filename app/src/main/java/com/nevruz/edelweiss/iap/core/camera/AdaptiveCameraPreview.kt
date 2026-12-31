@@ -63,6 +63,16 @@ fun AdaptiveCameraPreview(
     var imageCapture by remember { mutableStateOf<ImageCapture?>(null) }
     var lastHandledCaptureRequest by remember { mutableIntStateOf(0) }
     val mainExecutor = remember(context) { ContextCompat.getMainExecutor(context) }
+    // JPEG/YUV-to-Bitmap conversion can be expensive at 12 MP. Keep it off the
+    // main thread so the preview and Compose flash overlay remain responsive.
+    val captureExecutor = remember(context) {
+        Executors.newSingleThreadExecutor { task ->
+            Thread(task, "iap-image-capture").apply { priority = Thread.NORM_PRIORITY }
+        }
+    }
+    DisposableEffect(captureExecutor) {
+        onDispose { captureExecutor.shutdown() }
+    }
 
     DisposableEffect(previewView, lifecycleOwner, configuration.orientation, lensFacing) {
         val analysisExecutor = Executors.newSingleThreadExecutor()
@@ -178,7 +188,7 @@ fun AdaptiveCameraPreview(
         if (captureRequestId <= lastHandledCaptureRequest) return@LaunchedEffect
         lastHandledCaptureRequest = captureRequestId
         capture.takePicture(
-            mainExecutor,
+            captureExecutor,
             object : ImageCapture.OnImageCapturedCallback() {
                 override fun onCaptureSuccess(image: ImageProxy) {
                     try {
