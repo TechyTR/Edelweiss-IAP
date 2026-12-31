@@ -49,7 +49,7 @@ object IrisTextureEngine {
 
         if (native != null && native.size == FEATURE_SIZE + 1) {
             val quality = native[FEATURE_SIZE]
-            if (quality >= 0.20f && quality.isFinite()) {
+            if (quality >= 0.12f && quality.isFinite()) {
                 return IrisTextureDescriptor(
                     eyeSide = eye.side,
                     vector = native.copyOfRange(0, FEATURE_SIZE),
