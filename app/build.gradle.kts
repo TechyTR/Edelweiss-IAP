@@ -10,8 +10,8 @@ android {
         applicationId = "com.nevruz.edelweiss.iap"
         minSdk = 29
         targetSdk = 35
-        versionCode = 2
-        versionName = "0.3.0"
+        versionCode = 3
+        versionName = "0.3.1"
         // This prototype currently targets the user's arm64 Android device.
         // Avoid packaging unused x86/32-bit native libraries in every APK.
         ndk { abiFilters += listOf("arm64-v8a") }
@@ -19,6 +19,10 @@ android {
     }
     buildTypes {
         release {
+            // CI preview releases use the same persistent CI debug certificate as
+            // debug builds so the APK remains installable across successive runs.
+            // Replace this with a private production keystore before public distribution.
+            signingConfig = signingConfigs.getByName("debug")
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
