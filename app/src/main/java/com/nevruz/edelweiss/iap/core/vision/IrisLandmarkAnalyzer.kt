@@ -230,7 +230,10 @@ class IrisLandmarkAnalyzer(
      * numeric eye descriptors are returned; the source image is never stored.
      */
     @Synchronized
-    fun analyzeStillImage(bitmap: Bitmap): IrisFrameResult? {
+    fun analyzeStillImage(
+        bitmap: Bitmap,
+        includeEyeAuxiliaryFeatures: Boolean = true
+    ): IrisFrameResult? {
         if (runningMode != RunningMode.IMAGE || closed ||
             bitmap.width < 64 || bitmap.height < 64
         ) return null
@@ -257,10 +260,13 @@ class IrisLandmarkAnalyzer(
             val faces = result.faceLandmarks()
             // Normalized landmark coordinates are resolution-independent. Passing
             // the original bitmap restores true full-resolution iris diameters.
-            val eyesByFace = faces.map { landmarks -> extractIrisEyePoints(landmarks, bitmap) }
+            val eyesByFace = faces.map { landmarks ->
+                extractIrisEyePoints(landmarks, bitmap, includeEyeAuxiliaryFeatures)
+            }
             val faceObservations = faces.mapIndexedNotNull { index, landmarks ->
-                val attention = extractAttentionObservation(landmarks, bitmap)
-                    ?: return@mapIndexedNotNull null
+                val attention = extractAttentionObservation(
+                    landmarks, bitmap, includeChromaticFeatures = includeEyeAuxiliaryFeatures
+                ) ?: return@mapIndexedNotNull null
                 FaceIrisObservation(
                     attention,
                     eyesByFace[index],
@@ -303,7 +309,8 @@ class IrisLandmarkAnalyzer(
      */
     private fun extractAttentionObservation(
         landmarks: List<NormalizedLandmark>,
-        bitmap: Bitmap
+        bitmap: Bitmap,
+        includeChromaticFeatures: Boolean = true
     ): FaceAttentionObservation? {
         if (landmarks.size < 468) return null
         fun point(index: Int): Pair<Float, Float>? {
@@ -376,8 +383,8 @@ class IrisLandmarkAnalyzer(
         }
         val leftContour = intArrayOf(33, 160, 158, 133, 153, 144)
         val rightContour = intArrayOf(362, 387, 385, 263, 373, 380)
-        val leftPupil = chromaticFeatures(468, leftContour)
-        val rightPupil = chromaticFeatures(473, rightContour)
+        val leftPupil = if (includeChromaticFeatures) chromaticFeatures(468, leftContour) else null
+        val rightPupil = if (includeChromaticFeatures) chromaticFeatures(473, rightContour) else null
         val leftPupilUsable = leftPupil?.takeIf {
             it.confidence >= MIN_PUPIL_TRACKING_CONFIDENCE && it.pupilOffsetX != null
         }
@@ -437,17 +444,20 @@ class IrisLandmarkAnalyzer(
 
     private fun extractIrisEyePoints(
         landmarks: List<NormalizedLandmark>,
-        bitmap: Bitmap
+        bitmap: Bitmap,
+        includeAuxiliaryFeatures: Boolean = true
     ): List<IrisEyePoint> {
         if (landmarks.size < 478) return emptyList()
         return listOfNotNull(
             irisPoint(
                 landmarks, 468, 469, 471, bitmap,
-                intArrayOf(33, 160, 158, 133, 153, 144), eyeSide = 0
+                intArrayOf(33, 160, 158, 133, 153, 144), eyeSide = 0,
+                includeAuxiliaryFeatures = includeAuxiliaryFeatures
             ),
             irisPoint(
                 landmarks, 473, 474, 476, bitmap,
-                intArrayOf(362, 387, 385, 263, 373, 380), eyeSide = 1
+                intArrayOf(362, 387, 385, 263, 373, 380), eyeSide = 1,
+                includeAuxiliaryFeatures = includeAuxiliaryFeatures
             )
         ).sortedBy { it.x }
     }
@@ -459,7 +469,8 @@ class IrisLandmarkAnalyzer(
         edgeBIndex: Int,
         bitmap: Bitmap,
         eyeContourIndices: IntArray,
-        eyeSide: Int
+        eyeSide: Int,
+        includeAuxiliaryFeatures: Boolean = true
     ): IrisEyePoint? {
         val center = landmarks[centerIndex]
         val edgeA = landmarks[edgeAIndex]
@@ -473,12 +484,16 @@ class IrisLandmarkAnalyzer(
         ) return null
 
         val region = measureEyeRegion(bitmap, center.x(), center.y(), diameter)
-        val feature = NativeBridge.extractRgbIrisFeatureFromBitmap(
-            bitmap, center.x(), center.y(), diameter
-        )
-        val chromatic = EyeChromaticAnalyzer.analyze(
-            bitmap, landmarks, eyeContourIndices, centerIndex, diameter
-        )
+        val feature = if (includeAuxiliaryFeatures) {
+            NativeBridge.extractRgbIrisFeatureFromBitmap(
+                bitmap, center.x(), center.y(), diameter
+            )
+        } else null
+        val chromatic = if (includeAuxiliaryFeatures) {
+            EyeChromaticAnalyzer.analyze(
+                bitmap, landmarks, eyeContourIndices, centerIndex, diameter
+            )
+        } else null
         return IrisEyePoint(
             x = center.x(),
             y = center.y(),
