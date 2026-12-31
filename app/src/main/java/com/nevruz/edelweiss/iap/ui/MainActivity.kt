@@ -1428,9 +1428,11 @@ private fun IapTestScreen(
                             val poseGuidance = poseTracker.guidance(frame.attentionFaces.singleOrNull())
                             val poseReady = poseGuidance.startsWith("Açı uygun.") ||
                                 poseGuidance.startsWith("Ön açı uygun.")
+                            // The preview is only a trigger. High-resolution still analysis
+                            // decides whether the iris sample is usable; do not block capture
+                            // on strict low-resolution preview quality thresholds.
                             val captureReady = if (captureStage == "IRIS") {
-                                quality == IrisCaptureQuality.READY ||
-                                    quality == IrisCaptureQuality.SINGLE_EYE_READY
+                                frame.faceCount == 1 && frame.eyes.isNotEmpty()
                             } else {
                                 frame.faceCount == 1 && poseReady
                             }
@@ -1521,20 +1523,11 @@ private fun IapTestScreen(
                                     }
                                 }
                             } else {
-                                val stillQuality = IrisCaptureQualityEvaluator.evaluate(stillFrame)
+                                // Face-pose enrollment needs a stable face descriptor,
+                                // not two simultaneously READY iris ROIs.
                                 val observation = stillFrame.faceObservations.singleOrNull()?.attention
                                 val descriptor = stillFrame.faceObservations.singleOrNull()?.identityDescriptor
-                                val result = if (stillQuality == IrisCaptureQuality.READY) {
-                                    poseTracker.record(observation, descriptor)
-                                } else {
-                                    com.nevruz.edelweiss.iap.core.vision.FacePoseCaptureResult(
-                                        accepted = false,
-                                        target = poseTracker.nextTarget()
-                                            ?: com.nevruz.edelweiss.iap.core.vision.FacePoseTarget("front", "Ön", ""),
-                                        count = poseTracker.nextTarget()?.let { poseTracker.counts()[it.key] } ?: 0,
-                                        message = "Yüz çekimi için görüntü kalitesi yetersiz: ${stillQuality.messageTr}"
-                                    )
-                                }
+                                val result = poseTracker.record(observation, descriptor)
                                 if (result.accepted && result.target.key == "front" &&
                                     identityEngine.isCollectingEnrollment &&
                                     identityEngine.enrollmentSampleCount < 10
