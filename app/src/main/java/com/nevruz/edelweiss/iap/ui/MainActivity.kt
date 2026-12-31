@@ -1385,8 +1385,8 @@ private fun IapTestScreen(
                                 IrisCaptureQuality.BLURRY -> "Telefonu sabit tutun ve netliğin oturmasını bekleyin."
                                 IrisCaptureQuality.IRIS_TOO_SMALL -> "Gözler kamerada yeterince büyük değil. Biraz yaklaşın."
                                 IrisCaptureQuality.SINGLE_EYE_READY -> "Tek göz algılandı. İki gözünüzü de kadraja getirin."
-                                IrisCaptureQuality.READY -> "Gözler net algılandı. Kıpırdamayın ve çekim düğmesine basın."
-                                else -> "Gözlerinizi kameraya yöneltin. Çekim için hazır olduğunuzda düğmeye basın."
+                                IrisCaptureQuality.READY -> "Gözler net algılandı. Kıpırdamayın; otomatik çekim birazdan yapılacak."
+                                else -> "Gözlerinizi kameraya yöneltin. Görüntü yeterince net olduğunda otomatik çekim yapılacak."
                             }
                         } else {
                             poseTracker.guidance(frame.attentionFaces.singleOrNull())
