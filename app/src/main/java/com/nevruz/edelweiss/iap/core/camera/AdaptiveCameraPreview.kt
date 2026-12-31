@@ -98,6 +98,15 @@ fun AdaptiveCameraPreview(
 
                 val capture = ImageCapture.Builder()
                     .setCaptureMode(ImageCapture.CAPTURE_MODE_MAXIMIZE_QUALITY)
+                    // Rear enrollment captures use CameraX's exposure-synchronised
+                    // still flash. The front camera keeps its existing screen flash.
+                    .setFlashMode(
+                        if (lensFacing == CameraSelector.LENS_FACING_BACK) {
+                            ImageCapture.FLASH_MODE_ON
+                        } else {
+                            ImageCapture.FLASH_MODE_OFF
+                        }
+                    )
                     .setResolutionSelector(
                         ResolutionSelector.Builder()
                             .setResolutionStrategy(
@@ -119,13 +128,20 @@ fun AdaptiveCameraPreview(
                 analysis.setAnalyzer(analysisExecutor, landmarkAnalyzer)
 
                 cameraProvider.unbindAll()
-                cameraProvider.bindToLifecycle(
+                val boundCamera = cameraProvider.bindToLifecycle(
                     lifecycleOwner,
                     CameraSelector.Builder().requireLensFacing(lensFacing).build(),
                     preview,
                     analysis,
                     capture
                 )
+                // Some devices expose a rear camera without a flash unit.
+                // Do not leave the capture use case in a misleading flash-on state.
+                if (lensFacing == CameraSelector.LENS_FACING_BACK &&
+                    !boundCamera.cameraInfo.hasFlashUnit()
+                ) {
+                    capture.setFlashMode(ImageCapture.FLASH_MODE_OFF)
+                }
 
                 previewUseCase = preview
                 analysisUseCase = analysis
