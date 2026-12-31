@@ -2,7 +2,10 @@ package com.nevruz.edelweiss.iap.core.camera
 
 import android.content.res.Configuration
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Matrix
+import android.media.ExifInterface
+import android.os.SystemClock
 import android.view.Surface
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.ImageAnalysis
@@ -29,6 +32,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.nevruz.edelweiss.iap.core.vision.IrisLandmarkAnalyzer
+import java.io.File
 import java.util.concurrent.Executors
 
 /**
@@ -46,7 +50,9 @@ fun AdaptiveCameraPreview(
     onHighResolutionCapture: (Bitmap) -> Unit,
     onCaptureError: (Exception) -> Unit,
     onCameraError: (Exception) -> Unit,
-    onCaptureStarted: () -> Unit = {}
+    onCaptureStarted: () -> Unit = {},
+    onCaptureFileSaved: (Int, Int) -> Unit = { _, _ -> },
+    onCaptureImageReady: (Int, Int) -> Unit = { _, _ -> }
 ) {
     val context = LocalContext.current
     val configuration = LocalConfiguration.current
@@ -56,6 +62,8 @@ fun AdaptiveCameraPreview(
     val currentOnCaptureError by rememberUpdatedState(onCaptureError)
     val currentOnCameraError by rememberUpdatedState(onCameraError)
     val currentOnCaptureStarted by rememberUpdatedState(onCaptureStarted)
+    val currentOnCaptureFileSaved by rememberUpdatedState(onCaptureFileSaved)
+    val currentOnCaptureImageReady by rememberUpdatedState(onCaptureImageReady)
     val previewView = remember {
         PreviewView(context).apply {
             implementationMode = PreviewView.ImplementationMode.COMPATIBLE
@@ -189,41 +197,102 @@ fun AdaptiveCameraPreview(
         val capture = imageCapture ?: return@LaunchedEffect
         if (captureRequestId <= lastHandledCaptureRequest) return@LaunchedEffect
         lastHandledCaptureRequest = captureRequestId
+
+        val outputFile = File(
+            context.cacheDir,
+            "iap_capture_${SystemClock.elapsedRealtimeNanos()}.jpg"
+        )
+        val outputOptions = ImageCapture.OutputFileOptions.Builder(outputFile).build()
+
         try {
+            // JPEG is written by CameraX directly. This avoids converting a 12 MP
+            // ImageProxy/YUV frame to Bitmap on the capture callback thread.
+            currentOnCaptureStarted()
             capture.takePicture(
+                outputOptions,
                 captureExecutor,
-                object : ImageCapture.OnImageCapturedCallback() {
-                override fun onCaptureStarted() {
-                    currentOnCaptureStarted()
-                }
+                object : ImageCapture.OnImageSavedCallback {
+                    override fun onImageSaved(outputFileResults: ImageCapture.OutputFileResults) {
+                        try {
+                            val bounds = BitmapFactory.Options().apply {
+                                inJustDecodeBounds = true
+                            }
+                            BitmapFactory.decodeFile(outputFile.absolutePath, bounds)
+                            check(bounds.outWidth > 0 && bounds.outHeight > 0) {
+                                "CameraX JPEG dosyası boş veya okunamadı."
+                            }
+                            currentOnCaptureFileSaved(bounds.outWidth, bounds.outHeight)
 
-                override fun onCaptureSuccess(image: ImageProxy) {
-                    try {
-                        val source = image.toBitmap()
-                        val rotation = image.imageInfo.rotationDegrees
-                        val bitmap = if (rotation == 0) source else {
-                            Bitmap.createBitmap(
-                                source, 0, 0, source.width, source.height,
-                                Matrix().apply { postRotate(rotation.toFloat()) }, true
-                            ).also { if (it !== source) source.recycle() }
+                            val bitmap = decodeCaptureBitmap(outputFile)
+                            currentOnCaptureImageReady(bitmap.width, bitmap.height)
+                            currentOnHighResolutionCapture(bitmap)
+                        } catch (error: Exception) {
+                            currentOnCaptureError(error)
+                        } finally {
+                            outputFile.delete()
                         }
-                        currentOnHighResolutionCapture(bitmap)
-                    } catch (error: Exception) {
-                        currentOnCaptureError(error)
-                    } finally {
-                        image.close()
                     }
-                }
 
-                    override fun onError(exception: androidx.camera.core.ImageCaptureException) {
+                    override fun onError(exception: ImageCaptureException) {
+                        outputFile.delete()
                         currentOnCaptureError(exception)
                     }
                 }
             )
         } catch (error: Exception) {
+            outputFile.delete()
             currentOnCaptureError(error)
         }
     }
 
     AndroidView(factory = { previewView }, modifier = modifier)
+}
+
+
+/**
+ * Decodes the CameraX JPEG and applies the sensor orientation recorded in EXIF.
+ * The returned bitmap is owned by the caller and must be recycled after analysis.
+ */
+private fun decodeCaptureBitmap(file: File): Bitmap {
+    val decoded = BitmapFactory.decodeFile(
+        file.absolutePath,
+        BitmapFactory.Options().apply {
+            inPreferredConfig = Bitmap.Config.ARGB_8888
+            inMutable = true
+            inScaled = false
+        }
+    ) ?: throw IllegalStateException("CameraX fotoğrafı Bitmap'e dönüştürülemedi.")
+
+    val orientation = runCatching {
+        ExifInterface(file.absolutePath).getAttributeInt(
+            ExifInterface.TAG_ORIENTATION,
+            ExifInterface.ORIENTATION_NORMAL
+        )
+    }.getOrDefault(ExifInterface.ORIENTATION_NORMAL)
+
+    val transform = Matrix()
+    when (orientation) {
+        ExifInterface.ORIENTATION_FLIP_HORIZONTAL -> transform.setScale(-1f, 1f)
+        ExifInterface.ORIENTATION_ROTATE_180 -> transform.setRotate(180f)
+        ExifInterface.ORIENTATION_FLIP_VERTICAL -> transform.setScale(1f, -1f)
+        ExifInterface.ORIENTATION_TRANSPOSE -> {
+            transform.setRotate(90f)
+            transform.postScale(-1f, 1f)
+        }
+        ExifInterface.ORIENTATION_ROTATE_90 -> transform.setRotate(90f)
+        ExifInterface.ORIENTATION_TRANSVERSE -> {
+            transform.setRotate(-90f)
+            transform.postScale(-1f, 1f)
+        }
+        ExifInterface.ORIENTATION_ROTATE_270 -> transform.setRotate(270f)
+        else -> return decoded
+    }
+
+    return try {
+        Bitmap.createBitmap(decoded, 0, 0, decoded.width, decoded.height, transform, true)
+            .also { if (it !== decoded) decoded.recycle() }
+    } catch (error: Exception) {
+        decoded.recycle()
+        throw error
+    }
 }
