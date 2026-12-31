@@ -1058,6 +1058,7 @@ private fun IapTestScreen(
     var highResolutionCaptureRequest by remember { mutableIntStateOf(0) }
     var captureInFlight by remember { mutableStateOf(false) }
     var captureCallbackStarted by remember { mutableStateOf(false) }
+    var captureImageReceived by remember { mutableStateOf(false) }
     var autoCaptureReadyFrames by remember { mutableIntStateOf(0) }
     var lastAutoCaptureAt by remember { mutableLongStateOf(0L) }
     var screenFlashVisible by remember { mutableStateOf(false) }
@@ -1100,8 +1101,8 @@ private fun IapTestScreen(
     val enrollmentScope = rememberCoroutineScope()
     fun scheduleCaptureWatchdog(requestId: Int) {
         enrollmentScope.launch {
-            delay(12_000L)
-            if (captureInFlight && highResolutionCaptureRequest == requestId) {
+            delay(25_000L)
+            if (captureInFlight && highResolutionCaptureRequest == requestId && !captureImageReceived) {
                 val didStart = captureCallbackStarted
                 captureInFlight = false
                 captureCallbackStarted = false
@@ -1446,6 +1447,7 @@ private fun IapTestScreen(
                                 if (autoCaptureReadyFrames >= 3 && captureNow - lastAutoCaptureAt >= 2_200L) {
                                     captureInFlight = true
                                     captureCallbackStarted = false
+                                    captureImageReceived = false
                                     lastAutoCaptureAt = captureNow
                                     autoCaptureReadyFrames = 0
                                     highResolutionCaptureStatus = if (
@@ -1490,13 +1492,25 @@ private fun IapTestScreen(
                 },
                 onHighResolutionCapture = { bitmap ->
                     enrollmentScope.launch(Dispatchers.Default) {
+                        var processingStage = "MediaPipe iris/yüz analizi"
                         try {
+                            withContext(Dispatchers.Main) {
+                                highResolutionCaptureStatus =
+                                    "MediaPipe analiz ediyor · ${bitmap.width}×${bitmap.height} görüntü"
+                            }
+                            val analysisStartedAt = SystemClock.elapsedRealtime()
                             val stillFrame = stillAnalyzer.analyzeStillImage(bitmap)
+                            val analysisDuration = SystemClock.elapsedRealtime() - analysisStartedAt
                             if (stillFrame == null || stillFrame.faceCount != 1) {
                                 withContext(Dispatchers.Main) {
                                     highResolutionCaptureStatus = "Tek ve net bir yüz algılanamadı. Kamerayı yeniden hizala."
                                 }
                             } else if (captureStage == "IRIS") {
+                                withContext(Dispatchers.Main) {
+                                    highResolutionCaptureStatus =
+                                        "MediaPipe tamamlandı · ${stillFrame.faceCount} yüz · ${stillFrame.eyes.size} iris noktası · ${analysisDuration} ms"
+                                }
+                                processingStage = "İris doku çıkarımı"
                                 val descriptors = IrisTextureEngine.extract(bitmap, stillFrame)
                                 if (descriptors.isEmpty()) {
                                     val eyeDiagnostics = stillFrame.eyes.joinToString(" · ") { eye ->
@@ -1519,6 +1533,11 @@ private fun IapTestScreen(
                                             "İris kaydedilemedi · $eyeDiagnostics · $rejectionReason"
                                     }
                                 } else {
+                                    withContext(Dispatchers.Main) {
+                                        highResolutionCaptureStatus =
+                                            "İris dokusu çıkarıldı · ${descriptors.size} göz örneği · şifreli kayıt yapılıyor…"
+                                    }
+                                    processingStage = "AES-GCM şifreli biyometrik kayıt"
                                     val previousCounts = biometricStore.irisCount(0) to biometricStore.irisCount(1)
                                     val counts = biometricStore.addIrisDescriptors(descriptors)
                                     val addedDistinctSamples =
@@ -1575,13 +1594,14 @@ private fun IapTestScreen(
                         } catch (error: Exception) {
                             withContext(Dispatchers.Main) {
                                 highResolutionCaptureStatus =
-                                    "Yüksek çözünürlüklü görüntü işlenemedi: ${error.localizedMessage ?: "bilinmeyen hata"}"
+                                    "$processingStage başarısız: ${error.localizedMessage ?: error.javaClass.simpleName}"
                             }
                         } finally {
                             if (!bitmap.isRecycled) bitmap.recycle()
                             withContext(Dispatchers.Main) {
                                 captureInFlight = false
                                 captureCallbackStarted = false
+                                captureImageReceived = false
                                 screenFlashVisible = false
                             }
                         }
@@ -1590,13 +1610,27 @@ private fun IapTestScreen(
                 onCaptureStarted = {
                     activity.runOnUiThread {
                         captureCallbackStarted = true
-                        highResolutionCaptureStatus = "Kamera çekimi başladı · iris görüntüsü analiz ediliyor…"
+                        highResolutionCaptureStatus = "Kamera fotoğraf kaydını başlatıyor…"
+                    }
+                },
+                onCaptureFileSaved = { width, height ->
+                    activity.runOnUiThread {
+                        captureImageReceived = true
+                        highResolutionCaptureStatus =
+                            "Fotoğraf dosyası alındı · ${width}×${height} · görüntü belleğe aktarılıyor…"
+                    }
+                },
+                onCaptureImageReady = { width, height ->
+                    activity.runOnUiThread {
+                        highResolutionCaptureStatus =
+                            "Fotoğraf belleğe alındı · ${width}×${height} · MediaPipe iris analizi başlıyor…"
                     }
                 },
                 onCaptureError = { error ->
                     activity.runOnUiThread {
                         captureInFlight = false
                         captureCallbackStarted = false
+                        captureImageReceived = false
                         screenFlashVisible = false
                         highResolutionCaptureStatus = error.localizedMessage ?: "Yüksek çözünürlüklü çekim başarısız."
                     }
@@ -1606,6 +1640,7 @@ private fun IapTestScreen(
                         cameraError = error.localizedMessage ?: "Kamera veya analiz başlatılamadı."
                         captureInFlight = false
                         captureCallbackStarted = false
+                        captureImageReceived = false
                         screenFlashVisible = false
                     }
                 }
