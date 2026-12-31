@@ -1055,6 +1055,9 @@ private fun IapTestScreen(
         CameraCapabilityLab.inspect(context, cameraLensFacing)
     }
     var highResolutionCaptureRequest by remember { mutableIntStateOf(0) }
+    var captureInFlight by remember { mutableStateOf(false) }
+    var autoCaptureReadyFrames by remember { mutableIntStateOf(0) }
+    var lastAutoCaptureAt by remember { mutableLongStateOf(0L) }
     var captureStage by remember {
         mutableStateOf(
             if (biometricStore.irisCount(0) >= BiometricEnrollmentStore.REQUIRED_IRIS_SAMPLES &&
@@ -1064,7 +1067,6 @@ private fun IapTestScreen(
     }
     var highResolutionCaptureStatus by remember { mutableStateOf("Yüksek detaylı kayıt henüz yapılmadı.") }
     var poseProgressRevision by remember { mutableIntStateOf(0) }
-    var screenFillAlpha by remember { mutableFloatStateOf(0f) }
     var lastSpokenPrompt by remember { mutableStateOf("") }
     var lastSpokenPromptAt by remember { mutableLongStateOf(0L) }
     val poseTracker = remember(biometricStore) { FacePoseCaptureTracker(biometricStore) }
@@ -1405,11 +1407,26 @@ private fun IapTestScreen(
                     }
 
                     activity.runOnUiThread {
-                        val ambientLux = sensorFusion.snapshot().ambientLux
-                        screenFillAlpha = if (
-                            enrollmentOnly && cameraLensFacing == CameraSelector.LENS_FACING_FRONT &&
-                            ((ambientLux != null && ambientLux < 15f) || quality == IrisCaptureQuality.TOO_DARK)
-                        ) 0.16f else 0f
+                        if (enrollmentOnly) {
+                            val poseGuidance = poseTracker.guidance(frame.attentionFaces.singleOrNull())
+                            val poseReady = poseGuidance.startsWith("Açı uygun.") ||
+                                poseGuidance.startsWith("Ön açı uygun.")
+                            val captureReady = quality == IrisCaptureQuality.READY &&
+                                (captureStage == "IRIS" || poseReady)
+                            if (captureReady && !captureInFlight) {
+                                autoCaptureReadyFrames++
+                                val captureNow = SystemClock.elapsedRealtime()
+                                if (autoCaptureReadyFrames >= 3 && captureNow - lastAutoCaptureAt >= 2_200L) {
+                                    captureInFlight = true
+                                    lastAutoCaptureAt = captureNow
+                                    autoCaptureReadyFrames = 0
+                                    highResolutionCaptureRequest++
+                                    highResolutionCaptureStatus = "Görüntü net ve sabit · otomatik yüksek detaylı çekim yapılıyor…"
+                                }
+                            } else if (!captureInFlight) {
+                                autoCaptureReadyFrames = 0
+                            }
+                        }
                         enrollmentProgress = count
                         isCollecting = identityEngine.isCollectingEnrollment
                         frameStatus = qualityLine + " · " + attentionLine
@@ -1514,11 +1531,13 @@ private fun IapTestScreen(
                             }
                         } finally {
                             if (!bitmap.isRecycled) bitmap.recycle()
+                            withContext(Dispatchers.Main) { captureInFlight = false }
                         }
                     }
                 },
                 onCaptureError = { error ->
                     activity.runOnUiThread {
+                        captureInFlight = false
                         highResolutionCaptureStatus = error.localizedMessage ?: "Yüksek çözünürlüklü çekim başarısız."
                     }
                 },
@@ -1545,15 +1564,6 @@ private fun IapTestScreen(
                     }
                 }
             }
-        }
-
-        if (screenFillAlpha > 0f) {
-            // Low-level screen fill is used only with the front camera; rear-camera
-            // capture asks the user to move to brighter ambient light instead.
-            Box(
-                Modifier.fillMaxSize()
-                    .background(Color.White.copy(alpha = screenFillAlpha))
-            )
         }
 
         // First-run setup keeps the camera visible with a compact identity header.
@@ -1676,21 +1686,23 @@ private fun IapTestScreen(
         if (enrollmentOnly) {
             Column(
                 Modifier.align(Alignment.BottomCenter).fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 18.dp)
+                    .padding(horizontal = 12.dp, vertical = 10.dp)
+                    .heightIn(max = 290.dp)
                     .liquidGlassSurface(
-                        shape = RoundedCornerShape(24.dp),
-                        tint = palette.surface.copy(alpha = 0.78f),
+                        shape = RoundedCornerShape(22.dp),
+                        tint = palette.surface.copy(alpha = 0.72f),
                         borderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.66f),
-                        blurRadius = 30.dp
+                        blurRadius = 24.dp
                     )
-                    .padding(horizontal = 20.dp, vertical = 18.dp),
+                    .padding(horizontal = 14.dp, vertical = 10.dp)
+                    .verticalScroll(rememberScrollState()),
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 Text(
-                    "Iris ID'ni oluştur",
+                    "Iris ID kurulumu",
                     color = palette.text,
-                    style = MaterialTheme.typography.titleLarge,
+                    style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold
                 )
                 Text(
@@ -1700,7 +1712,8 @@ private fun IapTestScreen(
                         else -> "Aşama 2/2 · Her yüz açısı için beş kaliteli çekim yap. Sesli yönlendirmeyi takip et."
                     },
                     color = palette.muted,
-                    style = MaterialTheme.typography.bodySmall
+                    style = MaterialTheme.typography.labelSmall,
+                    maxLines = 2
                 )
                 Row(
                     Modifier.fillMaxWidth(),
@@ -1738,9 +1751,9 @@ private fun IapTestScreen(
                 }
                 Text(
                     cameraCapabilityReport.summary,
-                    color = Color.White.copy(alpha = 0.68f),
+                    color = Color.White.copy(alpha = 0.60f),
                     style = MaterialTheme.typography.labelSmall,
-                    maxLines = 2
+                    maxLines = 1
                 )
                 Text(
                     if (captureStage == "IRIS") {
@@ -1759,13 +1772,12 @@ private fun IapTestScreen(
                     maxLines = 3
                 )
                 if (cameraGranted && (captureStage == "IRIS" || !poseTracker.isComplete())) {
-                    Button(
-                        onClick = { highResolutionCaptureRequest++ },
-                        modifier = Modifier.fillMaxWidth().height(48.dp),
-                        shape = RoundedCornerShape(16.dp)
-                    ) {
-                        Text(if (captureStage == "IRIS") "Yüksek detaylı iris çekimi" else "Bu yüz açısını çek")
-                    }
+                    Text(
+                        if (captureInFlight) "Otomatik çekim yapılıyor…" else "Otomatik çekim açık · netlik ve poz uygun olduğunda kayıt alınır.",
+                        color = Color(0xFF9EDFF5),
+                        style = MaterialTheme.typography.labelSmall,
+                        maxLines = 2
+                    )
                 }
                 val currentCaptureProgress = if (captureStage == "IRIS") {
                     biometricStore.irisCount(0) + biometricStore.irisCount(1)
