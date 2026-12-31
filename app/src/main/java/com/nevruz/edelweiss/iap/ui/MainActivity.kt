@@ -67,6 +67,7 @@ import com.nevruz.edelweiss.iap.core.vision.IrisLandmarkAnalyzer
 import com.google.mediapipe.tasks.vision.core.RunningMode
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import com.nevruz.edelweiss.iap.core.vision.NativeIdentityEngine
 import com.nevruz.edelweiss.iap.core.vision.DecisionLogEntry
@@ -1058,6 +1059,7 @@ private fun IapTestScreen(
     var captureInFlight by remember { mutableStateOf(false) }
     var autoCaptureReadyFrames by remember { mutableIntStateOf(0) }
     var lastAutoCaptureAt by remember { mutableLongStateOf(0L) }
+    var screenFlashVisible by remember { mutableStateOf(false) }
     var captureStage by remember {
         mutableStateOf(
             if (biometricStore.irisCount(0) >= BiometricEnrollmentStore.REQUIRED_IRIS_SAMPLES &&
@@ -1109,6 +1111,21 @@ private fun IapTestScreen(
     var lastLoggedSignature by remember { mutableStateOf("") }
     var lastLoggedAt by remember { mutableLongStateOf(0L) }
     val activity = androidx.compose.ui.platform.LocalContext.current as ComponentActivity
+    val originalWindowBrightness = remember(activity) { activity.window.attributes.screenBrightness }
+    DisposableEffect(activity) {
+        onDispose {
+            val params = activity.window.attributes
+            params.screenBrightness = originalWindowBrightness
+            activity.window.attributes = params
+        }
+    }
+    LaunchedEffect(screenFlashVisible, cameraLensFacing) {
+        val params = activity.window.attributes
+        params.screenBrightness = if (
+            screenFlashVisible && cameraLensFacing == CameraSelector.LENS_FACING_FRONT
+        ) 1f else originalWindowBrightness
+        activity.window.attributes = params
+    }
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { granted ->
@@ -1420,8 +1437,18 @@ private fun IapTestScreen(
                                     captureInFlight = true
                                     lastAutoCaptureAt = captureNow
                                     autoCaptureReadyFrames = 0
-                                    highResolutionCaptureRequest++
-                                    highResolutionCaptureStatus = "Görüntü net ve sabit · otomatik yüksek detaylı çekim yapılıyor…"
+                                    highResolutionCaptureStatus = "Ekran ışığı hazırlanıyor · otomatik yüksek detaylı çekim…"
+                                    if (cameraLensFacing == CameraSelector.LENS_FACING_FRONT) {
+                                        screenFlashVisible = true
+                                        enrollmentScope.launch {
+                                            delay(320L)
+                                            highResolutionCaptureRequest++
+                                            delay(420L)
+                                            screenFlashVisible = false
+                                        }
+                                    } else {
+                                        highResolutionCaptureRequest++
+                                    }
                                 }
                             } else if (!captureInFlight) {
                                 autoCaptureReadyFrames = 0
@@ -1564,6 +1591,19 @@ private fun IapTestScreen(
                     }
                 }
             }
+        }
+
+        // Front-camera screen flash: a solid white panel illuminates the face
+        // without washing out the live camera preview itself.
+        if (screenFlashVisible && cameraLensFacing == CameraSelector.LENS_FACING_FRONT) {
+            Box(
+                Modifier.align(Alignment.TopCenter)
+                    .padding(top = 76.dp)
+                    .fillMaxWidth(0.78f)
+                    .height(76.dp)
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(Color.White)
+            )
         }
 
         // First-run setup keeps the camera visible with a compact identity header.
