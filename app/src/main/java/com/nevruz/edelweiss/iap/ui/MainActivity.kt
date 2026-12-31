@@ -1111,21 +1111,7 @@ private fun IapTestScreen(
     var lastLoggedSignature by remember { mutableStateOf("") }
     var lastLoggedAt by remember { mutableLongStateOf(0L) }
     val activity = androidx.compose.ui.platform.LocalContext.current as ComponentActivity
-    val originalWindowBrightness = remember(activity) { activity.window.attributes.screenBrightness }
-    DisposableEffect(activity) {
-        onDispose {
-            val params = activity.window.attributes
-            params.screenBrightness = originalWindowBrightness
-            activity.window.attributes = params
-        }
-    }
-    LaunchedEffect(screenFlashVisible, cameraLensFacing) {
-        val params = activity.window.attributes
-        params.screenBrightness = if (
-            screenFlashVisible && cameraLensFacing == CameraSelector.LENS_FACING_FRONT
-        ) 1f else originalWindowBrightness
-        activity.window.attributes = params
-    }
+
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { granted ->
@@ -1449,7 +1435,9 @@ private fun IapTestScreen(
                                     if (cameraLensFacing == CameraSelector.LENS_FACING_FRONT) {
                                         screenFlashVisible = true
                                         enrollmentScope.launch {
-                                            delay(650L)
+                                            // Let the white Compose panel illuminate the face without
+                                            // changing Window brightness or disturbing camera preview.
+                                            delay(320L)
                                             highResolutionCaptureRequest++
                                         }
                                     } else {
@@ -1618,7 +1606,7 @@ private fun IapTestScreen(
                 Modifier.align(Alignment.TopCenter)
                     .padding(top = 76.dp)
                     .fillMaxWidth(0.78f)
-                    .height(76.dp)
+                    .height(112.dp)
                     .clip(RoundedCornerShape(18.dp))
                     .background(Color.White)
             )
