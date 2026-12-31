@@ -18,7 +18,14 @@ android {
         externalNativeBuild { cmake { cppFlags += listOf("-std=c++20", "-O3") } }
     }
     buildTypes {
+        debug {
+            // Keep CI previews installable alongside an older production/debug install.
+            applicationIdSuffix = ".preview"
+            resValue("string", "app_name", "Iris Privacy Preview")
+        }
         release {
+            applicationIdSuffix = ".preview"
+            resValue("string", "app_name", "Iris Privacy Preview")
             // CI preview releases use the same persistent CI debug certificate as
             // debug builds so the APK remains installable across successive runs.
             // Replace this with a private production keystore before public distribution.
