@@ -406,6 +406,122 @@ Java_com_nevruz_edelweiss_iap_core_vision_NativeBridge_extractRgbIrisFeatureFrom
 }
 
 
+// Native implementation of the 8x64 radial iris texture descriptor.
+// Avoids hundreds of Bitmap.getPixel JNI crossings per eye on the hot path.
+extern "C"
+JNIEXPORT jfloatArray JNICALL
+Java_com_nevruz_edelweiss_iap_core_vision_NativeBridge_extractIrisTextureFromBitmap(
+    JNIEnv* env, jobject /* thiz */, jobject bitmap,
+    jfloat normCenterX, jfloat normCenterY, jfloat diameterPx, jfloat eyeQuality
+) {
+    constexpr int kRadialBins = 8;
+    constexpr int kAngularBins = 64;
+    constexpr int kFeatureSize = kRadialBins * kAngularBins;
+    if (bitmap == nullptr || !std::isfinite(normCenterX) ||
+        !std::isfinite(normCenterY) || !std::isfinite(diameterPx) ||
+        !std::isfinite(eyeQuality) || normCenterX < 0.0f || normCenterX > 1.0f ||
+        normCenterY < 0.0f || normCenterY > 1.0f || diameterPx < 36.0f) {
+        return nullptr;
+    }
+
+    AndroidBitmapInfo info{};
+    if (AndroidBitmap_getInfo(env, bitmap, &info) != ANDROID_BITMAP_RESULT_SUCCESS ||
+        info.width == 0 || info.height == 0 ||
+        (info.format != ANDROID_BITMAP_FORMAT_RGBA_8888 &&
+         info.format != ANDROID_BITMAP_FORMAT_RGB_565)) {
+        return nullptr;
+    }
+
+    const float cx = normCenterX * static_cast<float>(info.width);
+    const float cy = normCenterY * static_cast<float>(info.height);
+    const float radius = diameterPx * 0.5f;
+    if (cx - radius < 1.0f || cy - radius < 1.0f ||
+        cx + radius >= static_cast<float>(info.width) - 1.0f ||
+        cy + radius >= static_cast<float>(info.height) - 1.0f) {
+        return nullptr;
+    }
+
+    void* pixels = nullptr;
+    if (AndroidBitmap_lockPixels(env, bitmap, &pixels) != ANDROID_BITMAP_RESULT_SUCCESS ||
+        pixels == nullptr) {
+        return nullptr;
+    }
+
+    const auto sampleLuma = [&](float x, float y) -> float {
+        const int px = std::clamp(static_cast<int>(std::lround(x)), 0,
+                                  static_cast<int>(info.width) - 1);
+        const int py = std::clamp(static_cast<int>(std::lround(y)), 0,
+                                  static_cast<int>(info.height) - 1);
+        const auto* row = static_cast<const uint8_t*>(pixels) +
+                          static_cast<size_t>(py) * info.stride;
+        uint8_t r = 0, g = 0, b = 0;
+        if (info.format == ANDROID_BITMAP_FORMAT_RGBA_8888) {
+            const auto* p = row + static_cast<size_t>(px) * 4U;
+            r = p[0]; g = p[1]; b = p[2];
+        } else {
+            uint16_t p = 0;
+            std::memcpy(&p, row + static_cast<size_t>(px) * 2U, sizeof(p));
+            r = static_cast<uint8_t>(((p >> 11U) & 0x1FU) * 255U / 31U);
+            g = static_cast<uint8_t>(((p >> 5U) & 0x3FU) * 255U / 63U);
+            b = static_cast<uint8_t>((p & 0x1FU) * 255U / 31U);
+        }
+        return 0.299f * static_cast<float>(r) +
+               0.587f * static_cast<float>(g) +
+               0.114f * static_cast<float>(b);
+    };
+
+    std::vector<float> feature(kFeatureSize + 1, 0.0f);
+    double sum = 0.0;
+    double sumSquares = 0.0;
+    const float radialStep = (0.88f - 0.34f) /
+                             static_cast<float>(kRadialBins + 1);
+    for (int ring = 0; ring < kRadialBins; ++ring) {
+        const float radiusRatio = 0.34f + radialStep * static_cast<float>(ring + 1);
+        const float r = radius * radiusRatio;
+        const float delta = std::max(1.2f, radius * 0.035f);
+        for (int angleIndex = 0; angleIndex < kAngularBins; ++angleIndex) {
+            const float angle = 6.28318530718f * static_cast<float>(angleIndex) /
+                                static_cast<float>(kAngularBins);
+            const float dx = std::cos(angle);
+            const float dy = std::sin(angle);
+            const float inner = sampleLuma(cx + dx * (r - delta), cy + dy * (r - delta));
+            const float outer = sampleLuma(cx + dx * (r + delta), cy + dy * (r + delta));
+            const float gradient = (outer - inner) / 255.0f;
+            const int index = ring * kAngularBins + angleIndex;
+            feature[static_cast<size_t>(index)] = gradient;
+            sum += gradient;
+            sumSquares += static_cast<double>(gradient) * gradient;
+        }
+    }
+
+    AndroidBitmap_unlockPixels(env, bitmap);
+    const double mean = sum / static_cast<double>(kFeatureSize);
+    const double variance = std::max(
+        0.0, sumSquares / static_cast<double>(kFeatureSize) - mean * mean);
+    const float deviation = static_cast<float>(std::sqrt(variance));
+    if (!std::isfinite(deviation) || deviation < 0.012f) return nullptr;
+
+    double normalizedEnergy = 0.0;
+    for (int i = 0; i < kFeatureSize; ++i) {
+        float value = (feature[static_cast<size_t>(i)] - static_cast<float>(mean)) /
+                      deviation;
+        value = std::clamp(value, -3.0f, 3.0f);
+        feature[static_cast<size_t>(i)] = value;
+        normalizedEnergy += static_cast<double>(value) * value;
+    }
+    const float quality = std::clamp(deviation / 0.12f, 0.0f, 1.0f) *
+                          std::clamp(eyeQuality, 0.0f, 1.0f);
+    if (quality < 0.20f || !std::isfinite(normalizedEnergy)) return nullptr;
+    feature[kFeatureSize] = quality;
+
+    jfloatArray output = env->NewFloatArray(static_cast<jsize>(feature.size()));
+    if (output != nullptr) {
+        env->SetFloatArrayRegion(output, 0, static_cast<jsize>(feature.size()), feature.data());
+    }
+    return output;
+}
+
+
 extern "C"
 JNIEXPORT jintArray JNICALL
 Java_com_nevruz_edelweiss_iap_core_vision_NativeBridge_identityEngineEvaluate(
