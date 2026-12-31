@@ -28,11 +28,12 @@ object IrisTextureEngine {
     private const val OUTER_RADIUS_RATIO = 0.88f
 
     const val FEATURE_SIZE = RADIAL_BINS * ANGULAR_BINS
-    const val MIN_IRIS_DIAMETER_PX = 36f
+    const val MIN_IRIS_DIAMETER_PX = 24f
 
     fun extract(bitmap: Bitmap, frame: IrisFrameResult): List<IrisTextureDescriptor> {
         if (bitmap.isRecycled || frame.faceCount != 1) return emptyList()
-        val eyes = frame.faceObservations.singleOrNull()?.eyes ?: return emptyList()
+        val eyes = frame.eyes
+        if (eyes.isEmpty()) return emptyList()
         return eyes.mapNotNull { eye -> extractEye(bitmap, eye) }
     }
 
@@ -100,7 +101,7 @@ object IrisTextureEngine {
         val mean = (sum / FEATURE_SIZE).toFloat()
         val variance = (sumSquares / FEATURE_SIZE - mean.toDouble() * mean).coerceAtLeast(0.0)
         val deviation = sqrt(variance).toFloat()
-        if (!deviation.isFinite() || deviation < 0.012f) return null
+        if (!deviation.isFinite() || deviation < 0.008f) return null
 
         var normalizedEnergy = 0.0
         for (index in values.indices) {
@@ -109,7 +110,7 @@ object IrisTextureEngine {
         }
         val quality = (deviation / 0.12f).coerceIn(0f, 1f) *
             eye.qualityScore.coerceIn(0f, 1f)
-        if (quality < 0.20f || !normalizedEnergy.isFinite()) return null
+        if (quality < 0.12f || !normalizedEnergy.isFinite()) return null
 
         return IrisTextureDescriptor(
             eyeSide = eye.side,
