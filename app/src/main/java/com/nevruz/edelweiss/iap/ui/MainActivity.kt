@@ -1605,6 +1605,7 @@ private fun IapTestScreen(
                     activity.runOnUiThread {
                         cameraError = error.localizedMessage ?: "Kamera veya analiz başlatılamadı."
                         captureInFlight = false
+                        captureCallbackStarted = false
                         screenFlashVisible = false
                     }
                 }
