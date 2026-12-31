@@ -1057,6 +1057,7 @@ private fun IapTestScreen(
     }
     var highResolutionCaptureRequest by remember { mutableIntStateOf(0) }
     var captureInFlight by remember { mutableStateOf(false) }
+    var captureCallbackStarted by remember { mutableStateOf(false) }
     var autoCaptureReadyFrames by remember { mutableIntStateOf(0) }
     var lastAutoCaptureAt by remember { mutableLongStateOf(0L) }
     var screenFlashVisible by remember { mutableStateOf(false) }
@@ -1097,6 +1098,22 @@ private fun IapTestScreen(
         }
     }
     val enrollmentScope = rememberCoroutineScope()
+    fun scheduleCaptureWatchdog(requestId: Int) {
+        enrollmentScope.launch {
+            delay(12_000L)
+            if (captureInFlight && highResolutionCaptureRequest == requestId) {
+                captureInFlight = false
+                captureCallbackStarted = false
+                screenFlashVisible = false
+                autoCaptureReadyFrames = 0
+                highResolutionCaptureStatus = if (captureCallbackStarted) {
+                    "Kamera çekimi tamamlayamadı. Otomatik tekrar denenecek."
+                } else {
+                    "Kamera çekim isteğine yanıt vermedi. Otomatik tekrar denenecek."
+                }
+            }
+        }
+    }
     var latestCalibrationObservation by remember { mutableStateOf<FaceAttentionObservation?>(null) }
     val calibrationTargets = remember {
         listOf(
@@ -1427,6 +1444,7 @@ private fun IapTestScreen(
                                 val captureNow = SystemClock.elapsedRealtime()
                                 if (autoCaptureReadyFrames >= 3 && captureNow - lastAutoCaptureAt >= 2_200L) {
                                     captureInFlight = true
+                                    captureCallbackStarted = false
                                     lastAutoCaptureAt = captureNow
                                     autoCaptureReadyFrames = 0
                                     highResolutionCaptureStatus = if (
@@ -1439,9 +1457,11 @@ private fun IapTestScreen(
                                             // changing Window brightness or disturbing camera preview.
                                             delay(320L)
                                             highResolutionCaptureRequest++
+                                            scheduleCaptureWatchdog(highResolutionCaptureRequest)
                                         }
                                     } else {
                                         highResolutionCaptureRequest++
+                                        scheduleCaptureWatchdog(highResolutionCaptureRequest)
                                     }
                                 }
                             } else if (!captureInFlight) {
@@ -1560,14 +1580,22 @@ private fun IapTestScreen(
                             if (!bitmap.isRecycled) bitmap.recycle()
                             withContext(Dispatchers.Main) {
                                 captureInFlight = false
+                                captureCallbackStarted = false
                                 screenFlashVisible = false
                             }
                         }
                     }
                 },
+                onCaptureStarted = {
+                    activity.runOnUiThread {
+                        captureCallbackStarted = true
+                        highResolutionCaptureStatus = "Kamera çekimi başladı · iris görüntüsü analiz ediliyor…"
+                    }
+                },
                 onCaptureError = { error ->
                     activity.runOnUiThread {
                         captureInFlight = false
+                        captureCallbackStarted = false
                         screenFlashVisible = false
                         highResolutionCaptureStatus = error.localizedMessage ?: "Yüksek çözünürlüklü çekim başarısız."
                     }
