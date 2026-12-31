@@ -235,11 +235,28 @@ class IrisLandmarkAnalyzer(
             bitmap.width < 64 || bitmap.height < 64
         ) return null
 
-        val mpImage = BitmapImageBuilder(bitmap).build()
+        // A full 12 MP JPEG is unnecessarily expensive for landmark inference.
+        // Run MediaPipe on a bounded analysis copy, but keep all measurements and
+        // iris texture extraction anchored to the original full-resolution bitmap.
+        val scale = minOf(1f, MAX_STILL_ANALYSIS_DIMENSION.toFloat() /
+            maxOf(bitmap.width, bitmap.height).toFloat())
+        val analysisBitmap = if (scale < 1f) {
+            Bitmap.createScaledBitmap(
+                bitmap,
+                (bitmap.width * scale).toInt().coerceAtLeast(1),
+                (bitmap.height * scale).toInt().coerceAtLeast(1),
+                true
+            )
+        } else {
+            bitmap
+        }
+
+        val mpImage = BitmapImageBuilder(analysisBitmap).build()
         try {
             val result = landmarker.detect(mpImage)
             val faces = result.faceLandmarks()
-            // Keep iris points even when attention/pose geometry is unavailable.
+            // Normalized landmark coordinates are resolution-independent. Passing
+            // the original bitmap restores true full-resolution iris diameters.
             val eyesByFace = faces.map { landmarks -> extractIrisEyePoints(landmarks, bitmap) }
             val faceObservations = faces.mapIndexedNotNull { index, landmarks ->
                 val attention = extractAttentionObservation(landmarks, bitmap)
@@ -273,6 +290,9 @@ class IrisLandmarkAnalyzer(
             )
         } finally {
             mpImage.close()
+            if (analysisBitmap !== bitmap && !analysisBitmap.isRecycled) {
+                analysisBitmap.recycle()
+            }
         }
     }
 
@@ -620,6 +640,7 @@ class IrisLandmarkAnalyzer(
 
     companion object {
         // Bounded to keep multi-face detection practical on mobile CPUs.
+        private const val MAX_STILL_ANALYSIS_DIMENSION = 1600
         private const val MAX_DETECTED_FACES = 5
         private const val MIN_PUPIL_TRACKING_CONFIDENCE = 0.24f
     }
