@@ -1102,12 +1102,13 @@ private fun IapTestScreen(
         enrollmentScope.launch {
             delay(12_000L)
             if (captureInFlight && highResolutionCaptureRequest == requestId) {
+                val didStart = captureCallbackStarted
                 captureInFlight = false
                 captureCallbackStarted = false
                 screenFlashVisible = false
                 autoCaptureReadyFrames = 0
-                highResolutionCaptureStatus = if (captureCallbackStarted) {
-                    "Kamera çekimi tamamlayamadı. Otomatik tekrar denenecek."
+                highResolutionCaptureStatus = if (didStart) {
+                    "Kamera çekimi başladı ancak görüntü dönmedi. Otomatik tekrar denenecek."
                 } else {
                     "Kamera çekim isteğine yanıt vermedi. Otomatik tekrar denenecek."
                 }
