@@ -215,7 +215,7 @@ class BiometricEnrollmentStore(context: Context) {
     companion object {
         const val REQUIRED_IRIS_SAMPLES = 5
         const val REQUIRED_POSE_SAMPLES = 5
-        const val MIN_TEXTURE_QUALITY = 0.20f
+        const val MIN_TEXTURE_QUALITY = 0.12f
         const val MIN_FACE_SAMPLE_DISTANCE = 0.0001f
         const val MIN_IRIS_SAMPLE_DISTANCE = 0.0001
         const val FORMAT_VERSION = 1
