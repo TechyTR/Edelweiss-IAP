@@ -1491,6 +1491,7 @@ private fun IapTestScreen(
                     }
                 },
                 onHighResolutionCapture = { bitmap ->
+                    val stageForCapture = captureStage
                     enrollmentScope.launch(Dispatchers.Default) {
                         var processingStage = "MediaPipe iris/yüz analizi"
                         try {
@@ -1499,13 +1500,16 @@ private fun IapTestScreen(
                                     "MediaPipe analiz ediyor · ${bitmap.width}×${bitmap.height} görüntü"
                             }
                             val analysisStartedAt = SystemClock.elapsedRealtime()
-                            val stillFrame = stillAnalyzer.analyzeStillImage(bitmap)
+                            val stillFrame = stillAnalyzer.analyzeStillImage(
+                                bitmap,
+                                includeEyeAuxiliaryFeatures = stageForCapture != "IRIS"
+                            )
                             val analysisDuration = SystemClock.elapsedRealtime() - analysisStartedAt
                             if (stillFrame == null || stillFrame.faceCount != 1) {
                                 withContext(Dispatchers.Main) {
                                     highResolutionCaptureStatus = "Tek ve net bir yüz algılanamadı. Kamerayı yeniden hizala."
                                 }
-                            } else if (captureStage == "IRIS") {
+                            } else if (stageForCapture == "IRIS") {
                                 withContext(Dispatchers.Main) {
                                     highResolutionCaptureStatus =
                                         "MediaPipe tamamlandı · ${stillFrame.faceCount} yüz · ${stillFrame.eyes.size} iris noktası · ${analysisDuration} ms"
