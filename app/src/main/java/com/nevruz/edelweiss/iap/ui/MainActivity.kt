@@ -1490,9 +1490,24 @@ private fun IapTestScreen(
                             } else if (captureStage == "IRIS") {
                                 val descriptors = IrisTextureEngine.extract(bitmap, stillFrame)
                                 if (descriptors.isEmpty()) {
+                                    val eyeDiagnostics = stillFrame.eyes.joinToString(" · ") { eye ->
+                                        "Göz ${eye.side + 1}: ${eye.diameterPx.toInt()} px / kalite ${
+                                            String.format(Locale.US, "%.2f", eye.qualityScore)
+                                        }"
+                                    }.ifEmpty { "MediaPipe iris noktası üretmedi" }
+                                    val rejectionReason = when {
+                                        stillFrame.eyes.isEmpty() ->
+                                            "478 noktalı iris verisi alınamadı."
+                                        stillFrame.eyes.all {
+                                            it.diameterPx < IrisTextureEngine.MIN_IRIS_DIAMETER_PX
+                                        } ->
+                                            "İris görüntüsü minimum ${IrisTextureEngine.MIN_IRIS_DIAMETER_PX.toInt()} px değerinden küçük."
+                                        else ->
+                                            "Doku kontrastı veya netlik eşiği geçilemedi."
+                                    }
                                     withContext(Dispatchers.Main) {
                                         highResolutionCaptureStatus =
-                                            "İris dokusu yeterince ayrıntılı değil. Arka kameranın 1x ana lensini, mesafeyi ve ışığı kontrol et."
+                                            "İris kaydedilemedi · $eyeDiagnostics · $rejectionReason"
                                     }
                                 } else {
                                     val previousCounts = biometricStore.irisCount(0) to biometricStore.irisCount(1)
