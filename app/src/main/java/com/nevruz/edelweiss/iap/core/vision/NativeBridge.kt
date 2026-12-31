@@ -30,6 +30,11 @@ object NativeBridge {
         bitmap: Bitmap, normCenterX: Float, normCenterY: Float, diameterPx: Float
     ): FloatArray?
 
+    external fun extractIrisTextureFromBitmap(
+        bitmap: Bitmap, normCenterX: Float, normCenterY: Float,
+        diameterPx: Float, eyeQuality: Float
+    ): FloatArray?
+
     external fun identityEngineCreate(capacity: Int = 32): Long
     external fun identityEngineDestroy(handle: Long)
     external fun identityEngineEnroll(handle: Long, featureVector: FloatArray): Boolean
