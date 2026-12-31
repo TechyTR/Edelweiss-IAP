@@ -45,7 +45,8 @@ fun AdaptiveCameraPreview(
     onIrisFrame: (com.nevruz.edelweiss.iap.core.vision.IrisFrameResult) -> Unit,
     onHighResolutionCapture: (Bitmap) -> Unit,
     onCaptureError: (Exception) -> Unit,
-    onCameraError: (Exception) -> Unit
+    onCameraError: (Exception) -> Unit,
+    onCaptureStarted: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val configuration = LocalConfiguration.current
@@ -54,6 +55,7 @@ fun AdaptiveCameraPreview(
     val currentOnHighResolutionCapture by rememberUpdatedState(onHighResolutionCapture)
     val currentOnCaptureError by rememberUpdatedState(onCaptureError)
     val currentOnCameraError by rememberUpdatedState(onCameraError)
+    val currentOnCaptureStarted by rememberUpdatedState(onCaptureStarted)
     val previewView = remember {
         PreviewView(context).apply {
             implementationMode = PreviewView.ImplementationMode.COMPATIBLE
@@ -190,6 +192,10 @@ fun AdaptiveCameraPreview(
         capture.takePicture(
             captureExecutor,
             object : ImageCapture.OnImageCapturedCallback() {
+                override fun onCaptureStarted() {
+                    currentOnCaptureStarted()
+                }
+
                 override fun onCaptureSuccess(image: ImageProxy) {
                     try {
                         val source = image.toBitmap()
