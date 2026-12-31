@@ -58,7 +58,7 @@ class FacePoseCaptureTracker(private val store: BiometricEnrollmentStore) {
         }
         val bucket = classify(observation, baseline.first, baseline.second)
         return if (bucket == target.key) {
-            "Açı uygun. Kıpırdamayın ve çekim düğmesine basın."
+            "Açı uygun. Kıpırdamayın; otomatik çekim yapılıyor."
         } else {
             target.spokenInstruction
         }
