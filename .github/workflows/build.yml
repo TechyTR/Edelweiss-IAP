@@ -122,9 +122,11 @@ jobs:
           KEYSTORE_PATH="$RUNNER_TEMP/irisprivacy-release.jks"
           printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_PATH"
           chmod 600 "$KEYSTORE_PATH"
-          keytool -list -storetype JKS -keystore "$KEYSTORE_PATH" \
+          echo "Validating uploaded signing keystore (format auto-detection)..."
+          ls -l "$KEYSTORE_PATH"
+          keytool -list -keystore "$KEYSTORE_PATH" \
             -storepass "$ANDROID_KEYSTORE_PASSWORD" \
-            -alias "$ANDROID_KEY_ALIAS" >/dev/null
+            -alias "$ANDROID_KEY_ALIAS"
           export ANDROID_KEYSTORE_PATH="$KEYSTORE_PATH"
           gradle --no-daemon --stacktrace assembleDebug assembleRelease
       - name: Verify APK signatures
