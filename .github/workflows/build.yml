@@ -8,6 +8,12 @@ on:
   pull_request:
     branches: [main, integration/main-sync]
   workflow_dispatch:
+    inputs:
+      release_version:
+        description: "Release version (for example 1.0.0)"
+        required: true
+        type: string
+        default: "1.0.0"
   schedule:
     - cron: '17 3 */3 * *'
 
@@ -91,10 +97,18 @@ jobs:
       - name: Calculate automatic application version
         shell: bash
         run: |
-          BASE_RUN_NUMBER=418
-          PATCH_VERSION=$((GITHUB_RUN_NUMBER - BASE_RUN_NUMBER))
-          if (( PATCH_VERSION < 0 )); then PATCH_VERSION=0; fi
-          APP_VERSION_NAME="1.0.${PATCH_VERSION}"
+          if [[ "${GITHUB_EVENT_NAME}" == "workflow_dispatch" ]]; then
+            APP_VERSION_NAME="${{ inputs.release_version }}"
+            if [[ ! "$APP_VERSION_NAME" =~ ^[0-9]+\\.[0-9]+\\.[0-9]+$ ]]; then
+              echo "::error::Release version must use MAJOR.MINOR.PATCH format, for example 1.0.0"
+              exit 1
+            fi
+          else
+            BASE_RUN_NUMBER=418
+            PATCH_VERSION=$((GITHUB_RUN_NUMBER - BASE_RUN_NUMBER))
+            if (( PATCH_VERSION < 0 )); then PATCH_VERSION=0; fi
+            APP_VERSION_NAME="1.0.${PATCH_VERSION}"
+          fi
           echo "APP_VERSION_NAME=${APP_VERSION_NAME}" >> "$GITHUB_ENV"
           echo "APP_VERSION_CODE=${GITHUB_RUN_NUMBER}" >> "$GITHUB_ENV"
           echo "Building Iris Privacy ${APP_VERSION_NAME} (versionCode ${GITHUB_RUN_NUMBER})"
