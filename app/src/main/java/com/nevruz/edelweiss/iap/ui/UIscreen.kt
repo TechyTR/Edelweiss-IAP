@@ -327,6 +327,7 @@ private fun IrisHomeContent(
     onOpenCamera: () -> Unit,
     onOpenIrisId: () -> Unit
 ) {
+    val isTurkish = LocalIapLanguage.current
     Column(
         modifier = Modifier
             .fillMaxSize()
