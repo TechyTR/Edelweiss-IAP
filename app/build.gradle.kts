@@ -26,7 +26,6 @@ android {
             // Never commit the keystore or its passwords to the repository.
             storeFile = file(System.getenv("ANDROID_KEYSTORE_PATH") ?: "release-signing.jks")
             storePassword = System.getenv("ANDROID_KEYSTORE_PASSWORD") ?: ""
-            storeType = "JKS"
             keyAlias = System.getenv("ANDROID_KEY_ALIAS") ?: "irisprivacy-release"
             keyPassword = System.getenv("ANDROID_KEY_PASSWORD") ?: ""
         }
