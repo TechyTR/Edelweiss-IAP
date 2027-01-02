@@ -17,17 +17,25 @@ android {
         ndk { abiFilters += listOf("arm64-v8a") }
         externalNativeBuild { cmake { cppFlags += listOf("-std=c++20", "-O3") } }
     }
+    signingConfigs {
+        create("productionRelease") {
+            // The release key is supplied only by GitHub Actions secrets.
+            // Never commit the keystore or its passwords to the repository.
+            storeFile = file(System.getenv("ANDROID_KEYSTORE_PATH") ?: "release-signing.jks")
+            storePassword = System.getenv("ANDROID_KEYSTORE_PASSWORD") ?: ""
+            keyAlias = System.getenv("ANDROID_KEY_ALIAS") ?: "irisprivacy-release"
+            keyPassword = System.getenv("ANDROID_KEY_PASSWORD") ?: ""
+        }
+    }
     buildTypes {
         debug {
-            // Keep CI previews installable alongside an older production/debug install.
+            // Keep the CI preview app separate from the privately signed release app.
             applicationIdSuffix = ".preview"
         }
         release {
-            applicationIdSuffix = ".preview"
-            // CI preview releases use the same persistent CI debug certificate as
-            // debug builds so the APK remains installable across successive runs.
-            // Replace this with a private production keystore before public distribution.
-            signingConfig = signingConfigs.getByName("debug")
+            // Production package: com.nevruz.edelweiss.iap
+            // It can coexist with the older .preview/debug-signed installation.
+            signingConfig = signingConfigs.getByName("productionRelease")
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
