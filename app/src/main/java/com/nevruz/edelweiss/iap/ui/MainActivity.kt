@@ -104,13 +104,13 @@ private data class IapPalette(
 )
 
 private enum class IapVisualTheme(val title: String, val description: String) {
-    MATERIAL_YOU(
-        "Material You",
-        "Dinamik Material 3 renkleri ve gerçek, bulanık Liquid Glass yüzeyleri"
-    );
+    MATERIAL_YOU("Material You", "Cihaz renkleri"),
+    MIDNIGHT("Gece", "Koyu ve yüksek kontrastlı görünüm"),
+    LIGHT("Açık", "Aydınlık görünüm");
 
     companion object {
-        fun fromStored(value: String?): IapVisualTheme = MATERIAL_YOU
+        fun fromStored(value: String?): IapVisualTheme =
+            entries.firstOrNull { it.name == value } ?: MATERIAL_YOU
     }
 }
 
@@ -167,11 +167,27 @@ class MainActivity : ComponentActivity() {
                     )
                 )
             }
-            val materialScheme = remember {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                    dynamicDarkColorScheme(this@MainActivity)
-                } else {
-                    darkColorScheme()
+            val materialScheme = remember(visualTheme) {
+                when (visualTheme) {
+                    IapVisualTheme.MATERIAL_YOU -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                        dynamicDarkColorScheme(this@MainActivity)
+                    } else {
+                        darkColorScheme()
+                    }
+                    IapVisualTheme.MIDNIGHT -> darkColorScheme(
+                        primary = Color(0xFF9DB7FF),
+                        secondary = Color(0xFF8DD8D2),
+                        background = Color(0xFF080D18),
+                        surface = Color(0xFF101827),
+                        surfaceVariant = Color(0xFF202B3C)
+                    )
+                    IapVisualTheme.LIGHT -> lightColorScheme(
+                        primary = Color(0xFF3A5DAB),
+                        secondary = Color(0xFF376E72),
+                        background = Color(0xFFF5F7FC),
+                        surface = Color(0xFFFFFFFF),
+                        surfaceVariant = Color(0xFFE7ECF5)
+                    )
                 }
             }
             val palette = remember(materialScheme) {
@@ -327,11 +343,12 @@ logRepository = decisionLog,
                         }
                         if (!irisSamplesComplete || !facePoseSamplesComplete) {
                             Text(
-                                "Yüksek detaylı kayıt eksik · Sol göz ${biometricStore.irisCount(0)}/5 · Sağ göz ${biometricStore.irisCount(1)}/5 · Yüz pozları " +
-                                    BiometricEnrollmentStore.FACE_POSE_BUCKETS.sumOf { biometricStore.facePoseCount(it) } + "/45",
+                                "Kayıt eksik · Sol göz ${biometricStore.irisCount(0)}/5 · Sağ göz ${biometricStore.irisCount(1)}/5 · Yüz pozları " +
+                                    BiometricEnrollmentStore.FACE_POSE_BUCKETS.sumOf { biometricStore.facePoseCount(it) } + "/" +
+                                    (BiometricEnrollmentStore.FACE_POSE_BUCKETS.size * BiometricEnrollmentStore.REQUIRED_POSE_SAMPLES),
                                 color = Color(0xFFFFD58A)
                             )
-                            ActionButton("Kamera kayıtlarını tamamla") {
+                            ActionButton("Kuruluma devam et") {
                                 selectedNavigationIndex = 1
                                 page = IapPage.ONBOARDING
                             }
@@ -348,10 +365,12 @@ logRepository = decisionLog,
                                 }
                             }
                         } else {
-                            ActionButton("Test ekranında Iris ID kaydet") {
+                            ActionButton("Test kamerasını aç") {
+                                selectedNavigationIndex = 1
                                 page = IapPage.TEST
                             }
                         }
+                        ActionButton("Temayı değiştir") { page = IapPage.THEMES }
                         }
                     }
                     IapPage.ABOUT -> IapNavigationShell(
@@ -520,7 +539,7 @@ private fun IapNavigationShell(
         GlassBarItem(Icons.Rounded.Info, "Hakkında")
     )
     GlassShell(
-        glass = isGlassBlurSupported(),
+        glass = false,
         darkTheme = true,
         items = items,
         selectedIndex = selectedIndex,
@@ -565,29 +584,38 @@ private fun IapThemeScreen(
                 tint = palette.card,
                 borderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
                 blurRadius = 30.dp
-            ).padding(20.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            ).padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(
-                    Icons.Rounded.Palette,
-                    contentDescription = null,
-                    tint = palette.accent,
-                    modifier = Modifier.size(26.dp)
-                )
-                Spacer(Modifier.width(10.dp))
-                Text("Material You", color = palette.text, style = MaterialTheme.typography.titleLarge)
-                Spacer(Modifier.weight(1f))
-                Icon(Icons.Rounded.CheckCircle, contentDescription = "Etkin", tint = palette.accent)
-            }
-            Text(
-                "Arayüz renkleri desteklenen Android sürümlerinde cihaz duvar kâğıdından alınır. " +
-                    "Kartlar arka plandaki içeriği bulanıklaştırır; yüzeyler Material 3 şekilleri, " +
-                    "tipografisi ve etkileşim davranışlarını korur.",
-                color = palette.muted
-            )
-            Button(onClick = { onSelect(IapVisualTheme.MATERIAL_YOU) }) {
-                Text("Material You etkin")
+            IapVisualTheme.entries.forEach { theme ->
+                val selected = theme == selectedTheme
+                Row(
+                    Modifier.fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(if (selected) palette.accent.copy(alpha = 0.14f) else Color.Transparent)
+                        .clickable { onSelect(theme) }
+                        .padding(horizontal = 14.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        when (theme) {
+                            IapVisualTheme.MATERIAL_YOU -> Icons.Rounded.Palette
+                            IapVisualTheme.MIDNIGHT -> Icons.Rounded.DarkMode
+                            IapVisualTheme.LIGHT -> Icons.Rounded.LightMode
+                        },
+                        contentDescription = null,
+                        tint = palette.accent,
+                        modifier = Modifier.size(25.dp)
+                    )
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(theme.title, color = palette.text, fontWeight = FontWeight.SemiBold)
+                        Text(theme.description, color = palette.muted, style = MaterialTheme.typography.bodySmall)
+                    }
+                    if (selected) {
+                        Icon(Icons.Rounded.CheckCircle, contentDescription = "Etkin", tint = palette.accent)
+                    }
+                }
             }
         }
     }
@@ -1221,6 +1249,7 @@ private fun IapTestScreen(
     }
 
     BoxWithConstraints(Modifier.fillMaxSize().background(palette.testBackground)) {
+        val isLandscape = maxWidth > maxHeight
         val viewportAspect = maxWidth.value / maxHeight.value.coerceAtLeast(1f)
         if (cameraGranted) {
             AdaptiveCameraPreview(
@@ -1824,7 +1853,7 @@ private fun IapTestScreen(
                     when {
                         !cameraGranted -> "Kamera izni vererek kayda başla."
                         captureStage == "IRIS" -> "Aşama 1/2 · İki gözün yüksek çözünürlüklü iris dokusu ayrı ayrı kaydediliyor."
-                        else -> "Aşama 2/2 · Her yüz açısı için beş kaliteli çekim yap. Sesli yönlendirmeyi takip et."
+                        else -> "Aşama 2/2 · Ok yönünde başını çevir."
                     },
                     color = palette.muted,
                     style = MaterialTheme.typography.labelSmall,
@@ -1875,7 +1904,7 @@ private fun IapTestScreen(
                         "Sol göz: ${biometricStore.irisCount(0)}/5 · Sağ göz: ${biometricStore.irisCount(1)}/5"
                     } else {
                         val counts = poseTracker.counts()
-                        "Yüz pozları: ${counts.values.sum()}/45 · Sıradaki: ${poseTracker.nextTarget()?.label ?: "Tamamlandı"}"
+                        "Yüz kurulumu: ${counts.values.sum()}/${BiometricEnrollmentStore.FACE_POSE_BUCKETS.size * BiometricEnrollmentStore.REQUIRED_POSE_SAMPLES}"
                     },
                     color = Color(0xFF9EDFF5),
                     style = MaterialTheme.typography.labelMedium
@@ -1899,7 +1928,8 @@ private fun IapTestScreen(
                 } else {
                     poseTracker.counts().values.sum()
                 }
-                val currentCaptureTarget = if (captureStage == "IRIS") 10 else 45
+                val currentCaptureTarget = if (captureStage == "IRIS") 10 else
+                    BiometricEnrollmentStore.FACE_POSE_BUCKETS.size * BiometricEnrollmentStore.REQUIRED_POSE_SAMPLES
                 Box(
                     Modifier.fillMaxWidth().height(7.dp)
                         .clip(RoundedCornerShape(50))
@@ -1917,7 +1947,7 @@ private fun IapTestScreen(
                     if (captureStage == "IRIS") {
                         "${currentCaptureProgress.coerceAtMost(10)} / 10 göz dokusu örneği"
                     } else {
-                        "${currentCaptureProgress.coerceAtMost(45)} / 45 yüz poz örneği"
+                        "${currentCaptureProgress.coerceAtMost(currentCaptureTarget)} / $currentCaptureTarget yüz yönü"
                     },
                     color = Color(0xFF9EDFF5),
                     style = MaterialTheme.typography.labelMedium
