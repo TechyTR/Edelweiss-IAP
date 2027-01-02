@@ -80,16 +80,23 @@ jobs:
       - name: Install Android build components
         run: |
           sdkmanager --channel=3 "platforms;android-37.0" "build-tools;35.0.0" "cmake;3.22.1" "ndk;27.2.12479018"
-      - name: Set up Rust Android target
+      - name: Set up Rust Android targets
         uses: dtolnay/rust-toolchain@stable
         with:
-          targets: aarch64-linux-android
-      - name: Build Rust identity core for Android arm64
+          targets: aarch64-linux-android,armv7-linux-androideabi,i686-linux-android,x86_64-linux-android
+      - name: Build Rust identity core for all Android ABIs
+        shell: bash
         run: |
           export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/27.2.12479018"
           export TOOLCHAIN="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin"
           export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$TOOLCHAIN/aarch64-linux-android29-clang"
-          cargo build --manifest-path native/identity-core/Cargo.toml --release --target aarch64-linux-android
+          export CARGO_TARGET_ARMV7_LINUX_ANDROIDEABI_LINKER="$TOOLCHAIN/armv7a-linux-androideabi29-clang"
+          export CARGO_TARGET_I686_LINUX_ANDROID_LINKER="$TOOLCHAIN/i686-linux-android29-clang"
+          export CARGO_TARGET_X86_64_LINUX_ANDROID_LINKER="$TOOLCHAIN/x86_64-linux-android29-clang"
+          for target in aarch64-linux-android armv7-linux-androideabi i686-linux-android x86_64-linux-android; do
+            echo "Building Rust identity-core for $target"
+            cargo build --manifest-path native/identity-core/Cargo.toml --release --target "$target"
+          done
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
