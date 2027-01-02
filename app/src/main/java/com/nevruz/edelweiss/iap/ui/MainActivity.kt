@@ -1854,6 +1854,7 @@ private fun IapTestScreen(
                             else -> "UNKNOWN"
                         }
                         val gazeLabel = when (tracked?.state) {
+                            com.nevruz.edelweiss.iap.core.vision.AttentionState.EXEMPT -> "KULLANICI · BAKIŞ ATLANDI"
                             com.nevruz.edelweiss.iap.core.vision.AttentionState.LOOKING -> "BAKIYOR"
                             com.nevruz.edelweiss.iap.core.vision.AttentionState.NOT_LOOKING -> "BAKMIYOR"
                             else -> "BAKIŞ BELİRSİZ"
