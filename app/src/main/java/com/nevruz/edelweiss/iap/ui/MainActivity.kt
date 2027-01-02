@@ -1274,13 +1274,25 @@ private fun IapTestScreen(
     var lastSpokenPrompt by remember { mutableStateOf("") }
     var lastSpokenPromptAt by remember { mutableLongStateOf(0L) }
     val poseTracker = remember(biometricStore) { FacePoseCaptureTracker(biometricStore) }
-    val stillAnalyzer = remember(context) {
-        IrisLandmarkAnalyzer(
-            context = context,
-            onResult = {},
-            onError = {},
-            runningMode = RunningMode.IMAGE
-        )
+    var stillAnalyzer by remember(context) {
+        mutableStateOf<IrisLandmarkAnalyzer?>(null)
+    }
+    var enrollmentScreenActive by remember { mutableStateOf(true) }
+    LaunchedEffect(context) {
+        // IMAGE-mode MediaPipe initialization is also kept off the main thread.
+        val created = withContext(Dispatchers.Default) {
+            IrisLandmarkAnalyzer(
+                context = context,
+                onResult = {},
+                onError = {},
+                runningMode = RunningMode.IMAGE
+            )
+        }
+        if (enrollmentScreenActive) {
+            stillAnalyzer = created
+        } else {
+            withContext(Dispatchers.IO) { created.close() }
+        }
     }
     val speechEngine = remember(context) {
         var engine: TextToSpeech? = null
@@ -1292,9 +1304,13 @@ private fun IapTestScreen(
         engine = instance
         instance
     }
-    DisposableEffect(stillAnalyzer, speechEngine) {
+    DisposableEffect(speechEngine) {
         onDispose {
-            stillAnalyzer.close()
+            enrollmentScreenActive = false
+            val analyzerToClose = stillAnalyzer
+            if (analyzerToClose != null) {
+                Thread({ analyzerToClose.close() }, "iap-still-analyzer-close").start()
+            }
             speechEngine.shutdown()
         }
     }
@@ -1735,7 +1751,9 @@ private fun IapTestScreen(
                                     "MediaPipe analiz ediyor · ${bitmap.width}×${bitmap.height} görüntü"
                             }
                             val analysisStartedAt = SystemClock.elapsedRealtime()
-                            val stillFrame = stillAnalyzer.analyzeStillImage(
+                            val imageAnalyzer = stillAnalyzer
+                                ?: throw IllegalStateException("Görüntü analiz motoru henüz hazır değil.")
+                            val stillFrame = imageAnalyzer.analyzeStillImage(
                                 bitmap,
                                 includeEyeAuxiliaryFeatures = stageForCapture != "IRIS"
                             )
