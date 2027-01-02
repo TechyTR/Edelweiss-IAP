@@ -17,7 +17,8 @@ android {
         versionName = appVersionName
         // This prototype currently targets the user's arm64 Android device.
         // Avoid packaging unused x86/32-bit native libraries in every APK.
-        ndk { abiFilters += listOf("arm64-v8a") }
+        // Ship native vision support for current 64-bit phones and older 32-bit Android devices.
+        ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64", "x86") }
         externalNativeBuild { cmake { cppFlags += listOf("-std=c++20", "-O3") } }
     }
     signingConfigs {
