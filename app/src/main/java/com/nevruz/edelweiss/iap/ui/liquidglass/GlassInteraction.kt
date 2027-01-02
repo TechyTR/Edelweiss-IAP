@@ -61,7 +61,7 @@ private suspend fun PointerInputScope.inspectDragGestures(
     awaitEachGesture {
         val down = awaitFirstDown(
             requireUnconsumed = false,
-            pass = PointerEventPass.Main,
+            pass = PointerEventPass.Initial,
         )
         onDragStart(down)
         onDrag(down, Offset.Zero)
@@ -97,7 +97,7 @@ private suspend inline fun AwaitPointerEventScope.awaitDragOrUp(
 ): PointerInputChange? {
     var pointer = pointerId
     while (true) {
-        val event = awaitPointerEvent(PointerEventPass.Main)
+        val event = awaitPointerEvent(PointerEventPass.Initial)
         val dragEvent = event.changes.fastFirstOrNull { it.id == pointer } ?: return null
         if (dragEvent.changedToUpIgnoreConsumed()) {
             val otherDown = event.changes.fastFirstOrNull { it.pressed }
