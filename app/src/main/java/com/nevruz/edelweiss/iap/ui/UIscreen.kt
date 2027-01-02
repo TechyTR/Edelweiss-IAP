@@ -58,11 +58,18 @@ enum class IrisThemeMode(val title: String, val icon: ImageVector) {
     MATERIAL("Material You", Icons.Rounded.Palette)
 }
 
-enum class IrisTab(val label: String, val icon: ImageVector) {
-    HOME("Ana Menü", Icons.Rounded.Home),
-    CAMERA("Test", Icons.Rounded.PhotoCamera),
-    IRIS_ID("Iris ID", Icons.Rounded.Visibility),
-    ABOUT("Hakkında", Icons.Rounded.Info)
+enum class IrisTab(val icon: ImageVector) {
+    HOME(Icons.Rounded.Home),
+    CAMERA(Icons.Rounded.PhotoCamera),
+    IRIS_ID(Icons.Rounded.Visibility),
+    ABOUT(Icons.Rounded.Info);
+
+    fun label(isTurkish: Boolean): String = when (this) {
+        HOME -> if (isTurkish) "Ana Menü" else "Home"
+        CAMERA -> "Test"
+        IRIS_ID -> if (isTurkish) "Temalar" else "Themes"
+        ABOUT -> if (isTurkish) "Hakkında" else "About"
+    }
 }
 
 @Immutable
@@ -155,7 +162,7 @@ fun IrisAppScreen(
             contentAlignment = Alignment.Center
         ) {
             Text(
-                text = "[Ön kamera akışı burada doğrudan açılır]\nGöz konforu için yumuşak odaklama aktif",
+                text = if (LocalIapLanguage.current) "[Ön kamera akışı burada doğrudan açılır]\nGöz konforu için yumuşak odaklama aktif" else "[Front camera preview will appear here]\nSoft focus is enabled for visual comfort",
                 color = Color.White.copy(alpha = 0.9f),
                 style = MaterialTheme.typography.bodyLarge,
                 textAlign = TextAlign.Center,
@@ -164,6 +171,7 @@ fun IrisAppScreen(
         }
     }
 ) {
+    val isTurkish = LocalIapLanguage.current
     var currentTheme by remember { mutableStateOf(initialTheme) }
     var currentTab by remember { mutableStateOf(IrisTab.HOME) }
 
@@ -200,7 +208,7 @@ fun IrisAppScreen(
         // Home uses the same persisted navigation preference as the other screens.
         glass = useLiquidNavigation && isGlassBlurSupported(),
         darkTheme = darkTheme,
-        items = IrisTab.entries.map { GlassBarItem(it.icon, it.label) },
+        items = IrisTab.entries.map { GlassBarItem(it.icon, it.label(isTurkish)) },
         selectedIndex = 0,
         onSelect = { index ->
             when (index) {
@@ -224,8 +232,8 @@ fun IrisAppScreen(
                                 3 -> onOpenAbout()
                             }
                         },
-                        icon = { Icon(tab.icon, contentDescription = tab.label) },
-                        label = { Text(tab.label) }
+                        icon = { Icon(tab.icon, contentDescription = tab.label(isTurkish)) },
+                        label = { Text(tab.label(isTurkish)) }
                     )
                 }
             }
@@ -296,7 +304,7 @@ fun IrisAppScreen(
                     )
                     IrisTab.CAMERA -> IrisCameraContent(
                         colors = colors,
-                        statusText = "Canlı kamera önizlemesi · analiz durumu Test ekranında gösterilir",
+                        statusText = if (isTurkish) "Canlı kamera önizlemesi · analiz durumu Test ekranında gösterilir" else "Live camera preview · analysis status is shown on the Test screen",
                         cameraPreviewContent = cameraPreviewContent
                     )
                     IrisTab.IRIS_ID, IrisTab.ABOUT -> Unit
@@ -337,7 +345,7 @@ private fun IrisHomeContent(
                     color = colors.textPrimary
                 )
                 Text(
-                    text = "Göz analizi ve ekran gizliliği",
+                    text = if (isTurkish) "Göz analizi ve ekran gizliliği" else "Eye analysis and screen privacy",
                     fontSize = 13.sp,
                     color = colors.textSecondary
                 )
@@ -353,7 +361,7 @@ private fun IrisHomeContent(
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     Box(Modifier.size(7.dp).clip(CircleShape).background(colors.toggleOnTrack))
-                    Text("Hazır", color = colors.textPrimary, fontSize = 12.sp)
+                    Text(if (isTurkish) "Hazır" else "Ready", color = colors.textPrimary, fontSize = 12.sp)
                 }
             }
         }
@@ -399,13 +407,13 @@ private fun IrisHomeContent(
                     )
                 }
                 Text(
-                    "Iris ID kayıtlı",
+                    if (isTurkish) "Iris ID kayıtlı" else "Iris ID enrolled",
                     color = colors.textPrimary,
                     fontSize = 20.sp,
                     fontWeight = FontWeight.SemiBold
                 )
                 Text(
-                    "Cihaz sahibi tanımlandı. Kamera testini başlatarak kişi ve bakış takibini görüntüleyebilirsin.",
+                    if (isTurkish) "Cihaz sahibi tanımlandı. Kamera testini başlatarak kişi ve bakış takibini görüntüleyebilirsin." else "The device owner is enrolled. Start the camera test to view person and gaze tracking.",
                     color = colors.textSecondary,
                     fontSize = 13.sp,
                     textAlign = TextAlign.Center
@@ -417,7 +425,7 @@ private fun IrisHomeContent(
                 ) {
                     Icon(Icons.Rounded.PhotoCamera, contentDescription = null)
                     Spacer(Modifier.width(9.dp))
-                    Text("Test kamerasını aç")
+                    Text(if (isTurkish) "Test kamerasını aç" else "Open test camera")
                 }
                 OutlinedButton(
                     onClick = onOpenIrisId,
@@ -427,7 +435,7 @@ private fun IrisHomeContent(
                 ) {
                     Icon(Icons.Rounded.Visibility, contentDescription = null)
                     Spacer(Modifier.width(8.dp))
-                    Text("Iris ID bilgileri")
+                    Text(if (isTurkish) "Temaları kişiselleştir" else "Customize themes")
                 }
             }
         }
@@ -448,8 +456,8 @@ private fun IrisHomeContent(
             ) {
                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                     Icon(Icons.Rounded.PhonelinkLock, contentDescription = null, tint = colors.primaryAccent)
-                    Text("Yerel işleme", color = colors.textPrimary, fontSize = 13.sp, fontWeight = FontWeight.Medium)
-                    Text("Veriler cihazda", color = colors.textSecondary, fontSize = 11.sp)
+                    Text(if (isTurkish) "Yerel işleme" else "On-device processing", color = colors.textPrimary, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                    Text(if (isTurkish) "Veriler cihazda" else "Data stays on device", color = colors.textSecondary, fontSize = 11.sp)
                 }
             }
             Surface(
@@ -464,8 +472,8 @@ private fun IrisHomeContent(
             ) {
                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                     Icon(Icons.Rounded.Groups, contentDescription = null, tint = colors.primaryAccent)
-                    Text("Kişi takibi", color = colors.textPrimary, fontSize = 13.sp, fontWeight = FontWeight.Medium)
-                    Text("Çoklu kişi analizi", color = colors.textSecondary, fontSize = 11.sp)
+                    Text(if (isTurkish) "Kişi takibi" else "Person tracking", color = colors.textPrimary, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                    Text(if (isTurkish) "Çoklu kişi analizi" else "Multi-person analysis", color = colors.textSecondary, fontSize = 11.sp)
                 }
             }
         }
