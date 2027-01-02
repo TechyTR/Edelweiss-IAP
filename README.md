@@ -77,6 +77,26 @@ Iris Privacy investigates whether a phone's front camera can help estimate when 
 | Target SDK | 35 |
 | License | [GNU GPL-3.0-only](LICENSE) |
 
+## Tested devices
+
+The following physical devices and Android versions have been tested:
+
+<p align="center">
+  <strong>Device compatibility</strong><br><br>
+  <img src="https://img.shields.io/badge/Vivo_V60_Lite_5G-Android_17-4CAF50?style=for-the-badge&logo=android&logoColor=white" alt="Vivo V60 Lite 5G — Android 17 tested">
+  <img src="https://img.shields.io/badge/Vivo_V60_Lite_5G-Android_16-4CAF50?style=for-the-badge&logo=android&logoColor=white" alt="Vivo V60 Lite 5G — Android 16 tested">
+  <img src="https://img.shields.io/badge/Samsung_Galaxy_S25%2B-Android_17-4CAF50?style=for-the-badge&logo=android&logoColor=white" alt="Samsung Galaxy S25+ — Android 17 tested">
+</p>
+
+| Tested device | Android version | Status |
+|---|---:|:---:|
+| Vivo V60 Lite 5G | 17 | <img src="https://img.shields.io/badge/Tested-2ea44f?style=flat-square" alt="Tested"> |
+| Vivo V60 Lite 5G | 16 | <img src="https://img.shields.io/badge/Tested-2ea44f?style=flat-square" alt="Tested"> |
+| Samsung Galaxy S25+ | 17 | <img src="https://img.shields.io/badge/Tested-2ea44f?style=flat-square" alt="Tested"> |
+
+> [!NOTE]
+> This list records devices on which the project has been tested. It does not imply that every feature or performance characteristic has been independently validated on every listed configuration.
+
 ## How it works
 
 The current research pipeline can be summarized as follows:
