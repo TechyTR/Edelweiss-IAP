@@ -119,10 +119,10 @@ jobs:
               exit 1
             fi
           done
-          KEYSTORE_PATH="$RUNNER_TEMP/irisprivacy-release.p12"
+          KEYSTORE_PATH="$RUNNER_TEMP/irisprivacy-release.jks"
           printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_PATH"
           chmod 600 "$KEYSTORE_PATH"
-          keytool -list -keystore "$KEYSTORE_PATH" \
+          keytool -list -storetype JKS -keystore "$KEYSTORE_PATH" \
             -storepass "$ANDROID_KEYSTORE_PASSWORD" \
             -alias "$ANDROID_KEY_ALIAS" >/dev/null
           export ANDROID_KEYSTORE_PATH="$KEYSTORE_PATH"
