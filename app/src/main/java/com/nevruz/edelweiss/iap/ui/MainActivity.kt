@@ -1038,7 +1038,8 @@ private data class EyeOverlayMarker(
     val frameWidth: Int,
     val frameHeight: Int,
     val decision: Int,
-    val label: String
+    val label: String,
+    val detail: String = ""
 )
 
 @Composable
@@ -1311,15 +1312,29 @@ private fun IapTestScreen(
                     // Stabilize each face independently. The global Rust evaluator
                     // intentionally abstains on multi-face frames; the per-face path
                     // supplies the owner decision without mixing people together.
+                    val attentionByFaceIndex = attention.people.associateBy { it.faceIndex }
+                    val faceIdentityDistances = frame.faceObservations.map { observation ->
+                        identityEngine.faceIdentityDistance(observation.identityDescriptor)
+                    }
                     val decisionsByFaceIndex = frame.faceObservations.mapIndexed { index, _ ->
-                        val trackId = attention.people.firstOrNull { it.faceIndex == index }?.trackId
-                        val candidate = faceIdentityCandidates.getOrNull(index)
+                        val tracked = attentionByFaceIndex[index]
+                        val rawCandidate = faceIdentityCandidates.getOrNull(index)
                             ?: NativeIdentityEngine.DECISION_UNKNOWN
-                        if (trackId == null) {
+                        // A non-owner is only called STRANGER after sustained screen-facing
+                        // gaze. Looking away, uncertain gaze or missing gaze evidence remains UNKNOWN.
+                        val candidate = if (
+                            rawCandidate == NativeIdentityEngine.DECISION_STRANGER &&
+                            tracked?.state != com.nevruz.edelweiss.iap.core.vision.AttentionState.LOOKING
+                        ) {
                             NativeIdentityEngine.DECISION_UNKNOWN
                         } else {
-                            identityDecisionStabilizer.update(trackId, candidate, frameTimestampMs)
+                            rawCandidate
                         }
+                        // Do not make face identity dependent on gaze-track creation. A
+                        // stable per-frame slot is a fallback while the attention tracker
+                        // acquires a track for a newly visible face.
+                        val trackId = tracked?.trackId ?: (Long.MIN_VALUE + index.toLong() + 1L)
+                        identityDecisionStabilizer.update(trackId, candidate, frameTimestampMs)
                     }
                     val hasConfirmedUser = decisionsByFaceIndex.any {
                         it == NativeIdentityEngine.DECISION_USER
@@ -1396,11 +1411,29 @@ private fun IapTestScreen(
                         val decision = decisionsByFaceIndex.getOrElse(index) {
                             NativeIdentityEngine.DECISION_UNKNOWN
                         }
+                        val rawCandidate = faceIdentityCandidates.getOrElse(index) {
+                            NativeIdentityEngine.DECISION_UNKNOWN
+                        }
+                        val tracked = attentionByFaceIndex[index]
                         val identityLabel = when (decision) {
                             NativeIdentityEngine.DECISION_USER -> "USER"
                             NativeIdentityEngine.DECISION_STRANGER -> "STRANGER"
                             else -> "UNKNOWN"
                         }
+                        val candidateLabel = when (rawCandidate) {
+                            NativeIdentityEngine.DECISION_USER -> "USER"
+                            NativeIdentityEngine.DECISION_STRANGER -> "STRANGER"
+                            else -> "UNKNOWN"
+                        }
+                        val gazeLabel = when (tracked?.state) {
+                            com.nevruz.edelweiss.iap.core.vision.AttentionState.LOOKING -> "BAKIYOR"
+                            com.nevruz.edelweiss.iap.core.vision.AttentionState.NOT_LOOKING -> "BAKMIYOR"
+                            else -> "BAKIŞ BELİRSİZ"
+                        }
+                        val distanceLabel = faceIdentityDistances.getOrNull(index)?.let {
+                            String.format(Locale.US, "Δ %.3f", it)
+                        } ?: "Δ —"
+                        val detail = "$distanceLabel · aday $candidateLabel · $gazeLabel"
                         if (observation.eyes.isNotEmpty()) {
                             observation.eyes.map { eye ->
                                 EyeOverlayMarker(
@@ -1409,7 +1442,8 @@ private fun IapTestScreen(
                                     frameWidth = frame.frameWidth,
                                     frameHeight = frame.frameHeight,
                                     decision = decision,
-                                    label = identityLabel
+                                    label = identityLabel,
+                                    detail = detail
                                 )
                             }
                         } else {
@@ -1421,7 +1455,8 @@ private fun IapTestScreen(
                                     frameWidth = frame.frameWidth,
                                     frameHeight = frame.frameHeight,
                                     decision = decision,
-                                    label = identityLabel
+                                    label = identityLabel,
+                                    detail = detail
                                 )
                             )
                         }
@@ -1795,15 +1830,26 @@ private fun IapTestScreen(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(5.dp)
             ) {
-                Text(
-                    marker.label,
-                    modifier = Modifier.clip(RoundedCornerShape(50))
+                Column(
+                    modifier = Modifier.clip(RoundedCornerShape(14.dp))
                         .background(Color(0xDD101820))
-                        .border(1.dp, markerColor.copy(alpha = 0.85f), RoundedCornerShape(50))
-                        .padding(horizontal = 12.dp, vertical = 5.dp),
-                    color = markerColor,
-                    style = MaterialTheme.typography.labelLarge
-                )
+                        .border(1.dp, markerColor.copy(alpha = 0.85f), RoundedCornerShape(14.dp))
+                        .padding(horizontal = 10.dp, vertical = 5.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    Text(
+                        marker.label,
+                        color = markerColor,
+                        style = MaterialTheme.typography.labelLarge
+                    )
+                    Text(
+                        marker.detail,
+                        color = Color.White.copy(alpha = 0.78f),
+                        fontSize = 9.sp,
+                        maxLines = 1
+                    )
+                }
                 Box(
                     Modifier.size(12.dp).border(2.dp, markerColor, CircleShape)
                 )
