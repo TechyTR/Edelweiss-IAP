@@ -279,7 +279,7 @@ class MainActivity : ComponentActivity() {
                     surface = surface,
                     surfaceVariant = surfaceVariant
                 ) else lightColorScheme(
-                    primary = Color(colorPalette.primary.value).copy(red = (colorPalette.primary.red * 0.68f).coerceAtLeast(0f), green = (colorPalette.primary.green * 0.68f).coerceAtLeast(0f), blue = (colorPalette.primary.blue * 0.68f).coerceAtLeast(0f)),
+                    primary = colorPalette.primary.copy(red = (colorPalette.primary.red * 0.68f).coerceAtLeast(0f), green = (colorPalette.primary.green * 0.68f).coerceAtLeast(0f), blue = (colorPalette.primary.blue * 0.68f).coerceAtLeast(0f)),
                     secondary = colorPalette.secondary,
                     tertiary = colorPalette.tertiary,
                     background = background,
