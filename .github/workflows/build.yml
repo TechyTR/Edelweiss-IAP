@@ -140,14 +140,12 @@ jobs:
                   f.write("export " + key + "=" + shlex.quote(value) + "\n")
           with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as env:
               for key, value in values.items():
-                  env.write(key + "=" + value + "\\n")
+                  env.write(key + "=" + value + "\n")
           PY
           source "$RUNNER_TEMP/signing.env"
           chmod 600 "$KEYSTORE_PATH"
           echo "Validating bundled production signing key..."
-          keytool -list -keystore "$KEYSTORE_PATH" \\
-            -storepass "$ANDROID_KEYSTORE_PASSWORD" \\
-            -alias "$ANDROID_KEY_ALIAS"
+          keytool -list -keystore "$KEYSTORE_PATH" -storepass "$ANDROID_KEYSTORE_PASSWORD" -alias "$ANDROID_KEY_ALIAS"
           gradle --no-daemon --stacktrace assembleDebug assembleRelease
       - name: Verify APK signatures
         shell: bash
