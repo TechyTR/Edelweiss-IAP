@@ -3,6 +3,9 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
+val appVersionName = providers.environmentVariable("APP_VERSION_NAME").orElse("1.0.0").get()
+val appVersionCode = providers.environmentVariable("APP_VERSION_CODE").orElse("418").get().toInt()
+
 android {
     namespace = "com.nevruz.edelweiss.iap"
     compileSdk = 37
@@ -10,8 +13,8 @@ android {
         applicationId = "com.nevruz.edelweiss.iap"
         minSdk = 29
         targetSdk = 35
-        versionCode = 4
-        versionName = "0.3.2"
+        versionCode = appVersionCode
+        versionName = appVersionName
         // This prototype currently targets the user's arm64 Android device.
         // Avoid packaging unused x86/32-bit native libraries in every APK.
         ndk { abiFilters += listOf("arm64-v8a") }
@@ -45,7 +48,7 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
-    buildFeatures { compose = true }
+    buildFeatures { compose = true; buildConfig = true }
     externalNativeBuild {
         cmake { path = file("src/main/cpp/CMakeLists.txt"); version = "3.22.1" }
     }

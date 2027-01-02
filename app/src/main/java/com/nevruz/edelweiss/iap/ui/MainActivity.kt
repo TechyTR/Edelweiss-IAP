@@ -54,6 +54,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import com.nevruz.edelweiss.iap.BuildConfig
 import com.nevruz.edelweiss.iap.core.camera.AdaptiveCameraPreview
 import com.nevruz.edelweiss.iap.core.camera.CameraCapabilityLab
 import com.nevruz.edelweiss.iap.ui.liquidglass.GlassBarItem
@@ -400,7 +401,8 @@ logRepository = decisionLog,
                                 ).padding(18.dp),
                                 verticalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
-                                Text("Iris Analyzer Privacy · 0.3.0", color = palette.text, style = MaterialTheme.typography.titleMedium)
+                                Text("Iris Analyzer Privacy", color = palette.text, style = MaterialTheme.typography.titleMedium)
+                                Text("Sürüm ${BuildConfig.VERSION_NAME}", color = palette.secondary, style = MaterialTheme.typography.labelLarge)
                                 Text(
                                     "Iris, ön kamera görüntüsünden göz bölgelerini analiz etmeyi ve cihaz üzerinde deneysel bir Iris ID profili oluşturmayı amaçlayan bir gizlilik projesidir.",
                                     color = palette.muted
