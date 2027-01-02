@@ -22,15 +22,11 @@ data class FacePoseCaptureResult(
  */
 class FacePoseCaptureTracker(private val store: BiometricEnrollmentStore) {
     private val targets = listOf(
-        FacePoseTarget("front", "Ön", "Başınızı düz ve karşıya bakacak şekilde tutun."),
-        FacePoseTarget("yaw_negative", "Sağa", "Başınızı yavaşça sağa çevirin."),
-        FacePoseTarget("yaw_positive", "Sola", "Başınızı yavaşça sola çevirin."),
-        FacePoseTarget("pitch_negative", "Yukarı", "Başınızı hafifçe yukarı kaldırın."),
-        FacePoseTarget("pitch_positive", "Aşağı", "Başınızı hafifçe aşağı indirin."),
-        FacePoseTarget("diag_negative_negative", "Sağ + yukarı", "Başınızı hafifçe sağa ve yukarı çevirin."),
-        FacePoseTarget("diag_negative_positive", "Sağ + aşağı", "Başınızı hafifçe sağa ve aşağı çevirin."),
-        FacePoseTarget("diag_positive_negative", "Sol + yukarı", "Başınızı hafifçe sola ve yukarı çevirin."),
-        FacePoseTarget("diag_positive_positive", "Sol + aşağı", "Başınızı hafifçe sola ve aşağı çevirin.")
+        FacePoseTarget("front", "Öne bak", "Yüzünüzü düz şekilde kameraya çevirin."),
+        FacePoseTarget("yaw_negative", "Sağa çevir", "Başınızı yavaşça sağa çevirin."),
+        FacePoseTarget("yaw_positive", "Sola çevir", "Başınızı yavaşça sola çevirin."),
+        FacePoseTarget("pitch_negative", "Yukarı bak", "Başınızı hafifçe yukarı kaldırın."),
+        FacePoseTarget("pitch_positive", "Aşağı bak", "Başınızı hafifçe aşağı indirin.")
     )
 
     private val cachedCounts = targets.associate { it.key to store.facePoseCount(it.key) }.toMutableMap()
