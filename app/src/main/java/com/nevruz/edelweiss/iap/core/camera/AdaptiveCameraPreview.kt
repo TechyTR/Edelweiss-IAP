@@ -141,35 +141,61 @@ fun AdaptiveCameraPreview(
                     .setTargetRotation(targetRotation)
                     .build()
 
-                val landmarkAnalyzer = IrisLandmarkAnalyzer(
-                    context = context,
-                    onResult = { result -> currentOnIrisFrame(result) },
-                    onError = { error -> currentOnCameraError(error) }
-                )
-                analysis.setAnalyzer(analysisExecutor, landmarkAnalyzer)
-
-                cameraProvider.unbindAll()
-                val boundCamera = cameraProvider.bindToLifecycle(
-                    lifecycleOwner,
-                    CameraSelector.Builder().requireLensFacing(lensFacing).build(),
-                    preview,
-                    analysis,
-                    capture
-                )
-                // Some devices expose a rear camera without a flash unit.
-                // Do not leave the capture use case in a misleading flash-on state.
-                if (lensFacing == CameraSelector.LENS_FACING_BACK &&
-                    !boundCamera.cameraInfo.hasFlashUnit()
-                ) {
-                    capture.setFlashMode(ImageCapture.FLASH_MODE_OFF)
-                }
-
                 previewUseCase = preview
                 analysisUseCase = analysis
                 captureUseCase = capture
-                analyzer = landmarkAnalyzer
                 provider = cameraProvider
-                imageCapture = capture
+
+                // FaceLandmarker model creation can take noticeable time. Never do
+                // that work on the main thread while Compose is opening the camera.
+                analysisExecutor.execute {
+                    val landmarkAnalyzer = try {
+                        IrisLandmarkAnalyzer(
+                            context = context,
+                            onResult = { result -> currentOnIrisFrame(result) },
+                            onError = { error -> currentOnCameraError(error) }
+                        )
+                    } catch (error: Exception) {
+                        mainExecutor.execute {
+                            if (!disposed) {
+                                imageCapture = null
+                                currentOnCameraError(error)
+                            }
+                        }
+                        return@execute
+                    }
+
+                    mainExecutor.execute {
+                        if (disposed || analysisExecutor.isShutdown) {
+                            landmarkAnalyzer.close()
+                            return@execute
+                        }
+                        try {
+                            analysis.setAnalyzer(analysisExecutor, landmarkAnalyzer)
+                            cameraProvider.unbindAll()
+                            val boundCamera = cameraProvider.bindToLifecycle(
+                                lifecycleOwner,
+                                CameraSelector.Builder().requireLensFacing(lensFacing).build(),
+                                preview,
+                                analysis,
+                                capture
+                            )
+                            // Some devices expose a rear camera without a flash unit.
+                            if (lensFacing == CameraSelector.LENS_FACING_BACK &&
+                                !boundCamera.cameraInfo.hasFlashUnit()
+                            ) {
+                                capture.setFlashMode(ImageCapture.FLASH_MODE_OFF)
+                            }
+                            analyzer = landmarkAnalyzer
+                            imageCapture = capture
+                        } catch (error: Exception) {
+                            analysis.clearAnalyzer()
+                            landmarkAnalyzer.close()
+                            imageCapture = null
+                            currentOnCameraError(error)
+                        }
+                    }
+                }
             } catch (error: Exception) {
                 analysisUseCase?.clearAnalyzer()
                 analyzer?.close()
