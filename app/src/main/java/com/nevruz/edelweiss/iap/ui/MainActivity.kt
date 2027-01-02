@@ -2252,7 +2252,6 @@ private fun IapTestScreen(
                     }
                 )
             }
-            }
         } else {
         // Alt kontrol kartı kompakt tutulur; kamera arka planda tam ekran kalır.
         Column(
