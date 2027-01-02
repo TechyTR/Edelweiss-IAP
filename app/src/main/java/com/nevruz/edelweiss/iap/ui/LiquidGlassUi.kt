@@ -28,6 +28,8 @@ import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
 import com.nevruz.edelweiss.iap.ui.liquidglass.isGlassBlurSupported
 
+val LocalIapLanguage = staticCompositionLocalOf { true }
+
 private val LocalIapGlassBackdrop = staticCompositionLocalOf<LayerBackdrop?> { null }
 
 /**
