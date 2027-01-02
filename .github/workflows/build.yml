@@ -108,26 +108,34 @@ jobs:
       - name: Build debug and production APKs
         shell: bash
         env:
-          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
-          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          ANDROID_SIGNING_BUNDLE: ${{ secrets.ANDROID_SIGNING_BUNDLE }}
         run: |
-          for secret_name in ANDROID_KEYSTORE_BASE64 ANDROID_KEYSTORE_PASSWORD ANDROID_KEY_ALIAS ANDROID_KEY_PASSWORD; do
-            if [[ -z "${!secret_name:-}" ]]; then
-              echo "::error::Missing GitHub Actions secret: ${secret_name}"
-              exit 1
-            fi
-          done
+          if [[ -z "${ANDROID_SIGNING_BUNDLE:-}" ]]; then
+            echo "::error::Missing GitHub Actions secret: ANDROID_SIGNING_BUNDLE"
+            exit 1
+          fi
           KEYSTORE_PATH="$RUNNER_TEMP/irisprivacy-release.jks"
-          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_PATH"
+          export KEYSTORE_PATH
+          python3 - <<'PY'
+          import os, json, base64
+          bundle = json.loads(base64.b64decode(os.environ["ANDROID_SIGNING_BUNDLE"], validate=True))
+          required = ("keystore_base64", "store_password", "key_alias", "key_password")
+          missing = [key for key in required if not bundle.get(key)]
+          if missing:
+              raise SystemExit("Signing bundle is missing required fields: " + ", ".join(missing))
+          with open(os.environ["KEYSTORE_PATH"], "wb") as f:
+              f.write(base64.b64decode(bundle["keystore_base64"], validate=True))
+          with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as env:
+              env.write("ANDROID_KEYSTORE_PATH=" + os.environ["KEYSTORE_PATH"] + "\\n")
+              env.write("ANDROID_KEYSTORE_PASSWORD=" + bundle["store_password"] + "\\n")
+              env.write("ANDROID_KEY_ALIAS=" + bundle["key_alias"] + "\\n")
+              env.write("ANDROID_KEY_PASSWORD=" + bundle["key_password"] + "\\n")
+          PY
           chmod 600 "$KEYSTORE_PATH"
-          echo "Validating uploaded signing keystore (format auto-detection)..."
-          ls -l "$KEYSTORE_PATH"
-          keytool -list -keystore "$KEYSTORE_PATH" \
-            -storepass "$ANDROID_KEYSTORE_PASSWORD" \
+          echo "Validating bundled production signing key..."
+          keytool -list -keystore "$KEYSTORE_PATH" \\
+            -storepass "$ANDROID_KEYSTORE_PASSWORD" \\
             -alias "$ANDROID_KEY_ALIAS"
-          export ANDROID_KEYSTORE_PATH="$KEYSTORE_PATH"
           gradle --no-daemon --stacktrace assembleDebug assembleRelease
       - name: Verify APK signatures
         shell: bash
