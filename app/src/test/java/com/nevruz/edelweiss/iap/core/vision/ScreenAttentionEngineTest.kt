@@ -119,6 +119,21 @@ class ScreenAttentionEngineTest {
         assertEquals(AttentionState.LOOKING, engine.process(listOf(directFace()), 650).people.single().state)
     }
 
+    @Test fun normalPhoneViewingWithOneVisibleEyeIsRecognized() {
+        val engine = ScreenAttentionEngine()
+        val phoneUser = directFace().copy(
+            leftEyeHorizontalOffset = 0.20f,
+            rightEyeHorizontalOffset = null,
+            leftEyeVisibility = 0.90f,
+            rightEyeVisibility = null
+        )
+        engine.process(listOf(phoneUser), 100L)
+        engine.process(listOf(phoneUser), 250L)
+        val confirmed = engine.process(listOf(phoneUser), 500L)
+        assertEquals(GazeMode.DIRECT, confirmed.people.single().gazeMode)
+        assertEquals(AttentionState.LOOKING, confirmed.people.single().state)
+    }
+
     @Test fun shortGlanceDoesNotPromoteToLooking() {
         val engine = ScreenAttentionEngine()
         for (time in listOf(100L, 220L, 390L)) {
