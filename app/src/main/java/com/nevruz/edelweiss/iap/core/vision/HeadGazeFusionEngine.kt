@@ -125,7 +125,7 @@ object HeadGazeFusionEngine {
     private const val EYE_OFFSET_RANGE = 0.42f
     private const val EYE_TO_HEAD_SCALE = 0.65f
     private const val MAX_COMBINED_DEVIATION = 0.72f
-    private const val MIN_ALIGNMENT = 0.56f
+    private const val MIN_ALIGNMENT = 0.45f
     private const val SIDE_HEAD_THRESHOLD = 0.22f
     private const val MIN_EYE_VISIBILITY = 0.12f
     private const val MIN_PITCH_PROXY = 0.12f
