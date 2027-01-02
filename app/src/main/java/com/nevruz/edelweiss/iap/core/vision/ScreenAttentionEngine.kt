@@ -176,6 +176,14 @@ class ScreenAttentionEngine {
         sensorMoving: Boolean,
         calibrationProfile: GazeCalibrationEngine.Profile?
     ) {
+        // A track that was exempt as USER but is now a known non-owner must
+        // re-enter ordinary attention evaluation from UNKNOWN, never inherit EXEMPT.
+        if (track.state == AttentionState.EXEMPT) {
+            track.state = AttentionState.UNKNOWN
+            track.candidateSinceMs = 0L
+            track.belowThresholdSinceMs = 0L
+            track.candidateFrames = 0
+        }
         val fused = HeadGazeFusionEngine.evaluate(face, calibrationProfile)
         val pitchScore = if (face.headPitchProxy in MIN_HEAD_PITCH..MAX_HEAD_PITCH) 1f else 0.35f
         val score = if (fused.mode == GazeMode.SIDE) {
