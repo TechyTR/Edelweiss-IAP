@@ -221,7 +221,7 @@ class ScreenAttentionEngine {
         private const val MIN_HEAD_PITCH = 0.04f
         private const val MAX_HEAD_PITCH = 0.78f
         private const val MIN_CONFIDENCE = 0.32f
-        private const val LOOKING_ENTER_SCORE = 0.63f
+        private const val LOOKING_ENTER_SCORE = 0.57f
         private const val LOOKING_EXIT_SCORE = 0.40f
         private const val REQUIRED_FRAMES = 3
         private const val DIRECT_GAZE_DWELL_MS = 350L
