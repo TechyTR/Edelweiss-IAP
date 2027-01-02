@@ -53,7 +53,12 @@ object HeadGazeFusionEngine {
         // A side glance is the opposing eye-in-head deviation that compensates
         // for a turned head. Coefficient remains a tunable calibration parameter.
         val combined = if (eye == null) head else head + eye * EYE_TO_HEAD_SCALE
-        val alignment = (1f - abs(combined) / MAX_COMBINED_DEVIATION).coerceIn(0f, 1f)
+        // Small eye/head offsets are normal when looking at a phone display,
+        // especially when the front camera is above the screen. Ignore a small
+        // neutral zone before scoring meaningful off-screen deviation.
+        val effectiveDeviation = (abs(combined) - NATURAL_ALIGNMENT_DEADBAND)
+            .coerceAtLeast(0f)
+        val alignment = (1f - effectiveDeviation / MAX_COMBINED_DEVIATION).coerceIn(0f, 1f)
         val pitchPlausible = face.headPitchProxy in MIN_PITCH_PROXY..MAX_PITCH_PROXY
         val verticalPlausible = listOfNotNull(
             face.leftEyeVerticalOffset, face.rightEyeVerticalOffset
@@ -115,6 +120,7 @@ object HeadGazeFusionEngine {
         )
     }
 
+    private const val NATURAL_ALIGNMENT_DEADBAND = 0.08f
     private const val HEAD_PROXY_RANGE = 0.20f
     private const val EYE_OFFSET_RANGE = 0.42f
     private const val EYE_TO_HEAD_SCALE = 0.65f
