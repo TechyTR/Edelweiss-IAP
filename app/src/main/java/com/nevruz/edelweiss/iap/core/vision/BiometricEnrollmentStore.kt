@@ -214,7 +214,8 @@ class BiometricEnrollmentStore(context: Context) {
 
     companion object {
         const val REQUIRED_IRIS_SAMPLES = 5
-        const val REQUIRED_POSE_SAMPLES = 5
+        // Three distinct frames for five canonical poses: 15 samples instead of 45.
+        const val REQUIRED_POSE_SAMPLES = 3
         const val MIN_TEXTURE_QUALITY = 0.12f
         const val MIN_FACE_SAMPLE_DISTANCE = 0.0001f
         const val MIN_IRIS_SAMPLE_DISTANCE = 0.0001
@@ -224,10 +225,10 @@ class BiometricEnrollmentStore(context: Context) {
         const val TRANSFORMATION = "AES/GCM/NoPadding"
         const val IV_LENGTH = 12
         const val TAG_BITS = 128
+        // Canonical poses cover frontal, horizontal and vertical head movement.
+        // Older diagonal samples remain encrypted on disk but are no longer required.
         val FACE_POSE_BUCKETS = listOf(
-            "front", "yaw_negative", "yaw_positive", "pitch_negative", "pitch_positive",
-            "diag_negative_negative", "diag_negative_positive",
-            "diag_positive_negative", "diag_positive_positive"
+            "front", "yaw_negative", "yaw_positive", "pitch_negative", "pitch_positive"
         )
     }
 }
