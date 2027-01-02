@@ -137,7 +137,7 @@ jobs:
           }
           with open(os.path.join(os.environ["RUNNER_TEMP"], "signing.env"), "w", encoding="utf-8") as f:
               for key, value in values.items():
-                  f.write("export " + key + "=" + shlex.quote(value) + "\\n")
+                  f.write("export " + key + "=" + shlex.quote(value) + "\n")
           with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as env:
               for key, value in values.items():
                   env.write(key + "=" + value + "\\n")
