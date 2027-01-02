@@ -216,13 +216,15 @@ class ScreenAttentionEngine {
         private const val TRACK_TTL_MS = 1_000L
         private const val MAX_TRACKED_FACES = 5
         private const val MAX_ASSOCIATION_COST = 0.18f
-        private const val MIN_HEAD_PITCH = 0.12f
-        private const val MAX_HEAD_PITCH = 0.62f
-        private const val MIN_CONFIDENCE = 0.43f
-        private const val LOOKING_ENTER_SCORE = 0.70f
-        private const val LOOKING_EXIT_SCORE = 0.43f
+        // Phone users naturally look slightly down from a front camera mounted
+        // near the top edge. Keep pitch as a soft cue rather than a narrow gate.
+        private const val MIN_HEAD_PITCH = 0.04f
+        private const val MAX_HEAD_PITCH = 0.78f
+        private const val MIN_CONFIDENCE = 0.32f
+        private const val LOOKING_ENTER_SCORE = 0.63f
+        private const val LOOKING_EXIT_SCORE = 0.40f
         private const val REQUIRED_FRAMES = 3
-        private const val DIRECT_GAZE_DWELL_MS = 500L
+        private const val DIRECT_GAZE_DWELL_MS = 350L
         private const val SIDE_GAZE_DWELL_MS = 550L
         private const val RELEASE_DWELL_MS = 550L
         private const val LOW_CONFIDENCE_RELEASE_MS = 400L
