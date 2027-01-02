@@ -148,6 +148,7 @@ class MainActivity : ComponentActivity() {
                 else -> IapPage.HOME
             }
             var page by remember { mutableStateOf(initialPage) }
+            var themeReturnPage by remember { mutableStateOf(IapPage.IRIS_ID) }
             var selectedNavigationIndex by remember {
                 mutableIntStateOf(
                     when (initialPage) {
@@ -370,7 +371,10 @@ logRepository = decisionLog,
                                 page = IapPage.TEST
                             }
                         }
-                        ActionButton("Temayı değiştir") { page = IapPage.THEMES }
+                        ActionButton("Temayı değiştir") {
+                            themeReturnPage = IapPage.IRIS_ID
+                            page = IapPage.THEMES
+                        }
                         }
                     }
                     IapPage.ABOUT -> IapNavigationShell(
@@ -486,12 +490,13 @@ logRepository = decisionLog,
                     ) {
                         IapThemeScreen(
                             selectedTheme = visualTheme,
-                            onBack = { selectedNavigationIndex = 0; page = IapPage.HOME },
+                            onBack = { page = themeReturnPage },
                             onSelect = { selected ->
                                 visualTheme = selected
                                 getSharedPreferences("iap_preferences", MODE_PRIVATE)
                                     .edit().putString("visual_theme", selected.name).apply()
-                                page = IapPage.HOME
+                                page = themeReturnPage
+                                if (themeReturnPage == IapPage.IRIS_ID) selectedNavigationIndex = 2
                             }
                         )
                     }
@@ -508,7 +513,10 @@ logRepository = decisionLog,
                         ) {
                         Text("Iris Analyzer Privacy · 1.0", color = palette.text)
                         Text("Developed by Nevruz / Weiss2X", color = palette.secondary)
-                        ActionButton("Temalar") { page = IapPage.THEMES }
+                        ActionButton("Temalar") {
+                            themeReturnPage = IapPage.SETTINGS
+                            page = IapPage.THEMES
+                        }
                         ActionButton("Öğrenme Günlüğü") { page = IapPage.LOG }
                         Text(
                             "Arayüz IAP UI tasarımına göre düzenlendi. Analiz özellikleri prototip aşamasındadır.",
