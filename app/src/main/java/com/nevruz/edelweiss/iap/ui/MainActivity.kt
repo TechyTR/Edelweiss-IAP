@@ -1278,8 +1278,11 @@ private fun IapTestScreen(
         mutableStateOf<IrisLandmarkAnalyzer?>(null)
     }
     var enrollmentScreenActive by remember { mutableStateOf(true) }
-    LaunchedEffect(context) {
-        // IMAGE-mode MediaPipe initialization is also kept off the main thread.
+    LaunchedEffect(context, enrollmentOnly) {
+        if (!enrollmentOnly) return@LaunchedEffect
+        enrollmentScreenActive = true
+        // IMAGE-mode MediaPipe is only needed by setup; never start an extra
+        // heavy model instance when the user opens the regular Test camera.
         val created = withContext(Dispatchers.Default) {
             IrisLandmarkAnalyzer(
                 context = context,
