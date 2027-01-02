@@ -595,7 +595,10 @@ class NativeIdentityEngine(
         private const val SINGLE_EYE_STRANGER_THRESHOLD = 0.48f
         private const val PAIRED_EYE_OWNER_THRESHOLD = 0.86f
         // Eye-span-normalized experimental geometry limits; validate empirically.
-        private const val FACE_OWNER_MAX_DISTANCE = 0.020f
+        // The full face mesh includes expression-sensitive landmarks. A modest
+        // tolerance increase improves owner reacquisition without relaxing the
+        // separate, wider UNKNOWN-to-STRANGER ambiguity band.
+        private const val FACE_OWNER_MAX_DISTANCE = 0.024f
         private const val FACE_STRANGER_MIN_DISTANCE = 0.055f
         private const val MAX_STRANGER_YAW_PROXY = 0.18f
         private const val REQUIRED_ENROLLMENT_SAMPLES = 10
