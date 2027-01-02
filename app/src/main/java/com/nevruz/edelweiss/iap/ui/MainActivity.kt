@@ -249,6 +249,13 @@ class MainActivity : ComponentActivity() {
                     IapVisualTheme.fromStored(preferences.getString("visual_theme", "LIQUID_GLASS"))
                 )
             }
+            LaunchedEffect(visualTheme) {
+                navigationStyle = if (visualTheme == IapVisualTheme.LIQUID_GLASS) {
+                    IapNavigationStyle.MIUIX
+                } else {
+                    IapNavigationStyle.MATERIAL
+                }
+            }
             val materialScheme = remember(visualTheme, colorPalette, darkMode) {
                 val background = when (visualTheme) {
                     IapVisualTheme.LIQUID_GLASS -> if (darkMode) Color(0xFF0B1020) else Color(0xFFF1F4FC)
@@ -307,7 +314,7 @@ class MainActivity : ComponentActivity() {
                 onDispose { identityEngine.close() }
             }
 
-            CompositionLocalProvider(LocalIapPalette provides palette) {
+            CompositionLocalProvider(LocalIapPalette provides palette, LocalIapLanguage provides isTurkish) {
             MaterialTheme(
                 colorScheme = materialScheme,
                 typography = IrisTypography
