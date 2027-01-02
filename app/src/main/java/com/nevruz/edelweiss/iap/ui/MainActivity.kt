@@ -108,14 +108,57 @@ private data class IapPalette(
     val glass: Boolean = false
 )
 
-private enum class IapVisualTheme(val title: String, val description: String) {
-    MATERIAL_YOU("Material You", "Cihaz renkleri"),
-    MIDNIGHT("Gece", "Koyu ve yüksek kontrastlı görünüm"),
-    LIGHT("Açık", "Aydınlık görünüm");
+private enum class IapVisualTheme {
+    LIQUID_GLASS,
+    MATERIAL_DESIGN,
+    FROSTED_GLASS,
+    AURORA;
 
     companion object {
-        fun fromStored(value: String?): IapVisualTheme =
-            entries.firstOrNull { it.name == value } ?: MATERIAL_YOU
+        fun fromStored(value: String?): IapVisualTheme = when (value) {
+            "LIQUID_GLASS" -> LIQUID_GLASS
+            "MATERIAL_DESIGN" -> MATERIAL_DESIGN
+            "FROSTED_GLASS" -> FROSTED_GLASS
+            "AURORA", "MIDNIGHT" -> AURORA
+            "LIGHT", "MATERIAL_YOU", null -> LIQUID_GLASS
+            else -> LIQUID_GLASS
+        }
+    }
+
+    fun title(isTurkish: Boolean): String = when (this) {
+        LIQUID_GLASS -> "Liquid Glass"
+        MATERIAL_DESIGN -> "Material Design"
+        FROSTED_GLASS -> "Frosted Glass"
+        AURORA -> "Aurora"
+    }
+
+    fun description(isTurkish: Boolean): String = when (this) {
+        LIQUID_GLASS -> if (isTurkish) "Derinlikli, parlak ve cam hissi" else "Depth, reflections and a glass feel"
+        MATERIAL_DESIGN -> if (isTurkish) "Temiz, dengeli ve kişiselleştirilebilir" else "Clean, balanced and customizable"
+        FROSTED_GLASS -> if (isTurkish) "Buzlu cam ve yumuşak yüzeyler" else "Soft surfaces with a frosted finish"
+        AURORA -> if (isTurkish) "Kuzey ışıklarından ilham alan tonlar" else "Colors inspired by the northern lights"
+    }
+}
+
+private enum class IapColorPalette(
+    val primary: Color,
+    val secondary: Color,
+    val tertiary: Color
+) {
+    INDIGO(Color(0xFFB8C7FF), Color(0xFF9CCAFF), Color(0xFFB9A8FF)),
+    OCEAN(Color(0xFF83D8F2), Color(0xFF8EBBFF), Color(0xFF8DE0D0)),
+    EMERALD(Color(0xFF8BE0B3), Color(0xFF9DD9D0), Color(0xFFC0E6A0)),
+    VIOLET(Color(0xFFD0B5FF), Color(0xFFAFC4FF), Color(0xFFF0B6E8)),
+    ROSE(Color(0xFFFFB6C8), Color(0xFFFFC2A5), Color(0xFFD6B5FF)),
+    AMBER(Color(0xFFFFD18B), Color(0xFFE7BD92), Color(0xFFB6D8FF));
+
+    fun title(isTurkish: Boolean): String = when (this) {
+        INDIGO -> "Indigo"
+        OCEAN -> if (isTurkish) "Okyanus" else "Ocean"
+        EMERALD -> if (isTurkish) "Zümrüt" else "Emerald"
+        VIOLET -> if (isTurkish) "Menekşe" else "Violet"
+        ROSE -> if (isTurkish) "Gül" else "Rose"
+        AMBER -> if (isTurkish) "Kehribar" else "Amber"
     }
 }
 
@@ -187,48 +230,73 @@ class MainActivity : ComponentActivity() {
             }
             var identityResetError by remember { mutableStateOf<String?>(null) }
             var privacyEnabled by remember { mutableStateOf(true) }
-            var visualTheme by remember {
+            val preferences = remember { getSharedPreferences("iap_preferences", MODE_PRIVATE) }
+            val isTurkish = remember {
+                resources.configuration.locales[0].language.equals("tr", ignoreCase = true)
+            }
+            var darkMode by remember {
+                mutableStateOf(preferences.getBoolean("dark_mode", true))
+            }
+            var colorPalette by remember {
                 mutableStateOf(
-                    IapVisualTheme.fromStored(
-                        getSharedPreferences("iap_preferences", MODE_PRIVATE).getString("visual_theme", "STANDARD")
-                    )
+                    IapColorPalette.entries.firstOrNull {
+                        it.name == preferences.getString("color_palette", "INDIGO")
+                    } ?: IapColorPalette.INDIGO
                 )
             }
-            val materialScheme = remember(visualTheme) {
-                when (visualTheme) {
-                    IapVisualTheme.MATERIAL_YOU -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                        dynamicDarkColorScheme(this@MainActivity)
-                    } else {
-                        darkColorScheme()
-                    }
-                    IapVisualTheme.MIDNIGHT -> darkColorScheme(
-                        primary = Color(0xFF9DB7FF),
-                        secondary = Color(0xFF8DD8D2),
-                        background = Color(0xFF080D18),
-                        surface = Color(0xFF101827),
-                        surfaceVariant = Color(0xFF202B3C)
-                    )
-                    IapVisualTheme.LIGHT -> lightColorScheme(
-                        primary = Color(0xFF3A5DAB),
-                        secondary = Color(0xFF376E72),
-                        background = Color(0xFFF5F7FC),
-                        surface = Color(0xFFFFFFFF),
-                        surfaceVariant = Color(0xFFE7ECF5)
-                    )
-                }
+            var visualTheme by remember {
+                mutableStateOf(
+                    IapVisualTheme.fromStored(preferences.getString("visual_theme", "LIQUID_GLASS"))
+                )
             }
-            val palette = remember(materialScheme) {
+            val materialScheme = remember(visualTheme, colorPalette, darkMode) {
+                val background = when (visualTheme) {
+                    IapVisualTheme.LIQUID_GLASS -> if (darkMode) Color(0xFF0B1020) else Color(0xFFF1F4FC)
+                    IapVisualTheme.MATERIAL_DESIGN -> if (darkMode) Color(0xFF111318) else Color(0xFFF7F7FA)
+                    IapVisualTheme.FROSTED_GLASS -> if (darkMode) Color(0xFF151A22) else Color(0xFFF1F3F6)
+                    IapVisualTheme.AURORA -> if (darkMode) Color(0xFF07131C) else Color(0xFFEEF5F5)
+                }
+                val surface = when (visualTheme) {
+                    IapVisualTheme.LIQUID_GLASS -> if (darkMode) Color(0xFF172238) else Color(0xFFE5EBF8)
+                    IapVisualTheme.MATERIAL_DESIGN -> if (darkMode) Color(0xFF1B1B20) else Color.White
+                    IapVisualTheme.FROSTED_GLASS -> if (darkMode) Color(0xFF202833) else Color(0xFFF9FAFC)
+                    IapVisualTheme.AURORA -> if (darkMode) Color(0xFF10232C) else Color(0xFFE1EEEE)
+                }
+                val surfaceVariant = if (darkMode) surface.copy(red = (surface.red * 1.22f).coerceAtMost(1f), green = (surface.green * 1.22f).coerceAtMost(1f), blue = (surface.blue * 1.22f).coerceAtMost(1f))
+                    else background.copy(red = (background.red * 0.94f).coerceAtLeast(0f), green = (background.green * 0.94f).coerceAtLeast(0f), blue = (background.blue * 0.94f).coerceAtLeast(0f))
+                if (darkMode) darkColorScheme(
+                    primary = colorPalette.primary,
+                    secondary = colorPalette.secondary,
+                    tertiary = colorPalette.tertiary,
+                    background = background,
+                    surface = surface,
+                    surfaceVariant = surfaceVariant
+                ) else lightColorScheme(
+                    primary = Color(colorPalette.primary.value).copy(red = (colorPalette.primary.red * 0.68f).coerceAtLeast(0f), green = (colorPalette.primary.green * 0.68f).coerceAtLeast(0f), blue = (colorPalette.primary.blue * 0.68f).coerceAtLeast(0f)),
+                    secondary = colorPalette.secondary,
+                    tertiary = colorPalette.tertiary,
+                    background = background,
+                    surface = surface,
+                    surfaceVariant = surfaceVariant
+                )
+            }
+            val palette = remember(materialScheme, visualTheme) {
                 IapPalette(
                     background = materialScheme.background,
                     testBackground = materialScheme.surfaceVariant,
                     surface = materialScheme.surface,
-                    card = materialScheme.surface.copy(alpha = 0.34f),
+                    card = when (visualTheme) {
+                        IapVisualTheme.LIQUID_GLASS -> materialScheme.surface.copy(alpha = 0.48f)
+                        IapVisualTheme.MATERIAL_DESIGN -> materialScheme.surfaceVariant
+                        IapVisualTheme.FROSTED_GLASS -> materialScheme.surface.copy(alpha = 0.78f)
+                        IapVisualTheme.AURORA -> materialScheme.surface.copy(alpha = 0.72f)
+                    },
                     text = materialScheme.onSurface,
                     muted = materialScheme.onSurfaceVariant,
                     accent = materialScheme.primary,
                     secondary = materialScheme.secondary,
                     gradientMid = materialScheme.tertiary,
-                    glass = true
+                    glass = visualTheme != IapVisualTheme.MATERIAL_DESIGN
                 )
             }
             val licenseText = remember {
@@ -272,12 +340,15 @@ class MainActivity : ComponentActivity() {
                 when (page) {
                     IapPage.HOME -> IrisAppScreen(
                         initialTheme = IrisThemeMode.MATERIAL,
-                        useLiquidNavigation = navigationStyle == IapNavigationStyle.MIUIX,
-                        darkTheme = visualTheme != IapVisualTheme.LIGHT,
+                        useLiquidNavigation = visualTheme == IapVisualTheme.LIQUID_GLASS && isGlassBlurSupported(),
+                        darkTheme = darkMode,
                         onThemeSelected = {
-                            visualTheme = IapVisualTheme.MATERIAL_YOU
-                            getSharedPreferences("iap_preferences", MODE_PRIVATE)
-                                .edit().putString("visual_theme", visualTheme.name).apply()
+                            visualTheme = IapVisualTheme.MATERIAL_DESIGN
+                            navigationStyle = IapNavigationStyle.MATERIAL
+                            preferences.edit()
+                                .putString("visual_theme", visualTheme.name)
+                                .putString("navigation_style", navigationStyle.name)
+                                .apply()
                         },
                         onOpenCamera = { selectedNavigationIndex = 1; page = IapPage.TEST },
                         onOpenIrisId = { selectedNavigationIndex = 2; page = IapPage.IRIS_ID },
@@ -302,7 +373,7 @@ logRepository = decisionLog,
                     )
                     IapPage.TEST -> IapNavigationShell(
                         navigationStyle = navigationStyle,
-                        darkTheme = visualTheme != IapVisualTheme.LIGHT,
+                        darkTheme = darkMode,
                         selectedIndex = selectedNavigationIndex,
                         onNavigate = { index ->
                             selectedNavigationIndex = index
@@ -331,7 +402,7 @@ logRepository = decisionLog,
                     }
                     IapPage.LOG -> IapNavigationShell(
                         navigationStyle = navigationStyle,
-                        darkTheme = visualTheme != IapVisualTheme.LIGHT,
+                        darkTheme = darkMode,
                         selectedIndex = selectedNavigationIndex,
                         onNavigate = { index ->
                             selectedNavigationIndex = index
@@ -347,80 +418,43 @@ logRepository = decisionLog,
                     }
                     IapPage.IRIS_ID -> IapNavigationShell(
                         navigationStyle = navigationStyle,
-                        darkTheme = visualTheme != IapVisualTheme.LIGHT,
+                        darkTheme = darkMode,
                         selectedIndex = selectedNavigationIndex,
                         onNavigate = { index ->
                             selectedNavigationIndex = index
                             page = listOf(IapPage.HOME, IapPage.TEST, IapPage.IRIS_ID, IapPage.ABOUT)[index]
                         }
                     ) {
-                        IapInfoScreen(
-                            title = "Iris ID",
-                            onBack = { selectedNavigationIndex = 0; page = IapPage.HOME }
-                        ) {
-                        Text(
-                            when {
-                                enrolled && identityEngine.hasFaceIdentityProfile ->
-                                    "Yüz ve göz verilerinden oluşan kişi profili bu cihazda kayıtlı."
-                                enrolled ->
-                                    "Eski Iris ID kaydında yüz profili bulunmuyor. Yeni kişi bazlı karşılaştırma için yeniden kayıt gerekiyor."
-                                else -> "Henüz Iris ID kaydı yok."
+                        IapThemeScreen(
+                            selectedTheme = visualTheme,
+                            selectedPalette = colorPalette,
+                            darkMode = darkMode,
+                            onDarkModeChange = { enabled ->
+                                darkMode = enabled
+                                preferences.edit().putBoolean("dark_mode", enabled).apply()
                             },
-                            color = palette.text,
-                            style = MaterialTheme.typography.titleMedium
-                        )
-                        if (identityResetError != null) {
-                            Text(identityResetError.orEmpty(), color = Color(0xFFFFAAA3))
-                        }
-                        Text(
-                            "Iris ID göz dokusundan deneysel özellikler çıkarır; Face ID yüz geometrisini ve farklı baş pozlarını karşılaştırır. " +
-                                "Bu araştırma prototipi doğrulanmış biyometrik güvenlik doğrulaması değildir.",
-                            color = palette.muted
-                        )
-                        val irisSamplesComplete =
-                            biometricStore.irisCount(0) >= BiometricEnrollmentStore.REQUIRED_IRIS_SAMPLES &&
-                                biometricStore.irisCount(1) >= BiometricEnrollmentStore.REQUIRED_IRIS_SAMPLES
-                        val facePoseSamplesComplete = BiometricEnrollmentStore.FACE_POSE_BUCKETS.all {
-                            biometricStore.facePoseCount(it) >= BiometricEnrollmentStore.REQUIRED_POSE_SAMPLES
-                        }
-                        if (!irisSamplesComplete || !facePoseSamplesComplete) {
-                            Text(
-                                "Kayıt eksik · Sol göz ${biometricStore.irisCount(0)}/5 · Sağ göz ${biometricStore.irisCount(1)}/5 · Yüz pozları " +
-                                    BiometricEnrollmentStore.FACE_POSE_BUCKETS.sumOf { biometricStore.facePoseCount(it) } + "/" +
-                                    (BiometricEnrollmentStore.FACE_POSE_BUCKETS.size * BiometricEnrollmentStore.REQUIRED_POSE_SAMPLES),
-                                color = Color(0xFFFFD58A)
-                            )
-                            ActionButton("Kuruluma devam et") {
-                                selectedNavigationIndex = 1
-                                page = IapPage.ONBOARDING
-                            }
-                        }
-                        if (enrolled && !identityEngine.hasFaceIdentityProfile) {
-                            ActionButton("Yüz + göz profilini yeniden oluştur") {
-                                identityResetError = null
-                                if (identityEngine.clearPersistentIdentity()) {
-                                    enrolled = false
-                                    selectedNavigationIndex = 1
-                                    page = IapPage.ONBOARDING
+                            onBack = { selectedNavigationIndex = 0; page = IapPage.HOME },
+                            onSelectTheme = { selected ->
+                                visualTheme = selected
+                                navigationStyle = if (selected == IapVisualTheme.LIQUID_GLASS) {
+                                    IapNavigationStyle.MIUIX
                                 } else {
-                                    identityResetError = "Eski profil temizlenemedi. Uygulama verilerini kontrol et."
+                                    IapNavigationStyle.MATERIAL
                                 }
+                                preferences.edit()
+                                    .putString("visual_theme", selected.name)
+                                    .putString("navigation_style", navigationStyle.name)
+                                    .apply()
+                            },
+                            onSelectPalette = { selected ->
+                                colorPalette = selected
+                                preferences.edit().putString("color_palette", selected.name).apply()
                             }
-                        } else {
-                            ActionButton("Test kamerasını aç") {
-                                selectedNavigationIndex = 1
-                                page = IapPage.TEST
-                            }
-                        }
-                        ActionButton("Temayı değiştir") {
-                            themeReturnPage = IapPage.IRIS_ID
-                            page = IapPage.THEMES
-                        }
-                        }
+                        )
                     }
                     IapPage.ABOUT -> IapNavigationShell(
                         navigationStyle = navigationStyle,
-                        darkTheme = visualTheme != IapVisualTheme.LIGHT,
+                        darkTheme = darkMode,
                         selectedIndex = selectedNavigationIndex,
                         onNavigate = { index ->
                             selectedNavigationIndex = index
@@ -493,7 +527,7 @@ logRepository = decisionLog,
                     }
                     IapPage.PRIVACY -> IapNavigationShell(
                         navigationStyle = navigationStyle,
-                        darkTheme = visualTheme != IapVisualTheme.LIGHT,
+                        darkTheme = darkMode,
                         selectedIndex = selectedNavigationIndex,
                         onNavigate = { index ->
                             selectedNavigationIndex = index
@@ -529,7 +563,7 @@ logRepository = decisionLog,
                     }
                     IapPage.THEMES -> IapNavigationShell(
                         navigationStyle = navigationStyle,
-                        darkTheme = visualTheme != IapVisualTheme.LIGHT,
+                        darkTheme = darkMode,
                         selectedIndex = selectedNavigationIndex,
                         onNavigate = { index ->
                             selectedNavigationIndex = index
@@ -538,25 +572,30 @@ logRepository = decisionLog,
                     ) {
                         IapThemeScreen(
                             selectedTheme = visualTheme,
-                            selectedNavigationStyle = navigationStyle,
-                            onSelectNavigationStyle = { selected ->
-                                navigationStyle = selected
-                                getSharedPreferences("iap_preferences", MODE_PRIVATE)
-                                    .edit().putString("navigation_style", selected.name).apply()
+                            selectedPalette = colorPalette,
+                            darkMode = darkMode,
+                            onDarkModeChange = { enabled ->
+                                darkMode = enabled
+                                preferences.edit().putBoolean("dark_mode", enabled).apply()
                             },
                             onBack = { page = themeReturnPage },
-                            onSelect = { selected ->
+                            onSelectTheme = { selected ->
                                 visualTheme = selected
-                                getSharedPreferences("iap_preferences", MODE_PRIVATE)
-                                    .edit().putString("visual_theme", selected.name).apply()
-                                page = themeReturnPage
-                                if (themeReturnPage == IapPage.IRIS_ID) selectedNavigationIndex = 2
+                                navigationStyle = if (selected == IapVisualTheme.LIQUID_GLASS) IapNavigationStyle.MIUIX else IapNavigationStyle.MATERIAL
+                                preferences.edit()
+                                    .putString("visual_theme", selected.name)
+                                    .putString("navigation_style", navigationStyle.name)
+                                    .apply()
+                            },
+                            onSelectPalette = { selected ->
+                                colorPalette = selected
+                                preferences.edit().putString("color_palette", selected.name).apply()
                             }
                         )
                     }
                     IapPage.SETTINGS -> IapNavigationShell(
                         navigationStyle = navigationStyle,
-                        darkTheme = visualTheme != IapVisualTheme.LIGHT,
+                        darkTheme = darkMode,
                         selectedIndex = selectedNavigationIndex,
                         onNavigate = { index ->
                             selectedNavigationIndex = index
@@ -569,13 +608,26 @@ logRepository = decisionLog,
                         ) {
                         Text("Iris Analyzer Privacy · 1.0", color = palette.text)
                         Text("Developed by Nevruz / Weiss2X", color = palette.secondary)
-                        ActionButton("Temalar") {
+                        ActionButton(if (isTurkish) "Temalar" else "Themes") {
                             themeReturnPage = IapPage.SETTINGS
                             page = IapPage.THEMES
                         }
-                        ActionButton("Öğrenme Günlüğü") { page = IapPage.LOG }
+                        ActionButton(if (isTurkish) "Öğrenme Günlüğü" else "Learning log") { page = IapPage.LOG }
+                        if (enrolled && !identityEngine.hasFaceIdentityProfile) {
+                            ActionButton(if (isTurkish) "Kişi profilini yeniden oluştur" else "Rebuild identity profile") {
+                                identityResetError = null
+                                if (identityEngine.clearPersistentIdentity()) {
+                                    enrolled = false
+                                    selectedNavigationIndex = 1
+                                    page = IapPage.ONBOARDING
+                                } else {
+                                    identityResetError = if (isTurkish) "Eski profil temizlenemedi." else "The previous profile could not be cleared."
+                                }
+                            }
+                        }
+                        identityResetError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                         Text(
-                            "Arayüz IAP UI tasarımına göre düzenlendi. Analiz özellikleri prototip aşamasındadır.",
+                            if (isTurkish) "Arayüz ayarları cihazında saklanır. Kamera analizi yalnızca Test ekranında çalışır." else "Interface preferences are stored on this device. Camera analysis runs only on the Test screen.",
                             color = palette.muted
                         )
                         }
@@ -598,11 +650,12 @@ private fun IapNavigationShell(
     onNavigate: (Int) -> Unit,
     content: @Composable () -> Unit
 ) {
+    val isTurkish = LocalIapLanguage.current
     val items = listOf(
-        GlassBarItem(Icons.Rounded.Home, "Ana Menü"),
-        GlassBarItem(Icons.Rounded.PhotoCamera, "Test"),
-        GlassBarItem(Icons.Rounded.Visibility, "Iris ID"),
-        GlassBarItem(Icons.Rounded.Info, "Hakkında")
+        GlassBarItem(Icons.Rounded.Home, if (isTurkish) "Ana Menü" else "Home"),
+        GlassBarItem(Icons.Rounded.PhotoCamera, if (isTurkish) "Test" else "Test"),
+        GlassBarItem(Icons.Rounded.Visibility, if (isTurkish) "Temalar" else "Themes"),
+        GlassBarItem(Icons.Rounded.Info, if (isTurkish) "Hakkında" else "About")
     )
     GlassShell(
         glass = navigationStyle == IapNavigationStyle.MIUIX && isGlassBlurSupported(),
@@ -629,110 +682,201 @@ private fun IapNavigationShell(
 @Composable
 private fun IapThemeScreen(
     selectedTheme: IapVisualTheme,
-    selectedNavigationStyle: IapNavigationStyle,
-    onSelectNavigationStyle: (IapNavigationStyle) -> Unit,
+    selectedPalette: IapColorPalette,
+    darkMode: Boolean,
+    onDarkModeChange: (Boolean) -> Unit,
     onBack: () -> Unit,
-    onSelect: (IapVisualTheme) -> Unit
+    onSelectTheme: (IapVisualTheme) -> Unit,
+    onSelectPalette: (IapColorPalette) -> Unit
 ) {
     val palette = LocalIapPalette.current
+    val isTurkish = LocalIapLanguage.current
     Column(
         Modifier.fillMaxSize()
-            .background(palette.background)
+            .background(
+                if (selectedTheme == IapVisualTheme.AURORA) {
+                    Brush.verticalGradient(listOf(palette.background, palette.gradientMid.copy(alpha = 0.22f), palette.background))
+                } else Brush.verticalGradient(listOf(palette.background, palette.background))
+            )
             .verticalScroll(rememberScrollState())
-            .padding(24.dp),
+            .padding(horizontal = 20.dp, vertical = 24.dp),
         verticalArrangement = Arrangement.spacedBy(18.dp)
     ) {
         TextButton(onClick = onBack) {
-            Text("‹  Ana Menü", color = palette.muted)
+            Text(if (isTurkish) "‹  Ana Menü" else "‹  Home", color = palette.muted)
         }
-        Text("Görünüm", color = palette.text, fontSize = 30.sp, fontWeight = FontWeight.Medium)
+        Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+            Text(
+                if (isTurkish) "Temalar" else "Themes",
+                color = palette.text,
+                fontSize = 30.sp,
+                fontWeight = FontWeight.SemiBold
+            )
+            Text(
+                if (isTurkish) "Iris arayüzünü tarzına göre düzenle." else "Personalize the Iris interface to match your style.",
+                color = palette.muted,
+                style = MaterialTheme.typography.bodyMedium
+            )
+        }
+
         Column(
             Modifier.fillMaxWidth().liquidGlassSurface(
                 shape = RoundedCornerShape(26.dp),
                 tint = palette.card,
                 borderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
-                blurRadius = 30.dp
+                blurRadius = 20.dp
             ).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            IapVisualTheme.entries.forEach { theme ->
-                val selected = theme == selectedTheme
-                Row(
-                    Modifier.fillMaxWidth()
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(if (selected) palette.accent.copy(alpha = 0.14f) else Color.Transparent)
-                        .clickable { onSelect(theme) }
-                        .padding(horizontal = 14.dp, vertical = 14.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(
-                        when (theme) {
-                            IapVisualTheme.MATERIAL_YOU -> Icons.Rounded.Palette
-                            IapVisualTheme.MIDNIGHT -> Icons.Rounded.DarkMode
-                            IapVisualTheme.LIGHT -> Icons.Rounded.LightMode
-                        },
-                        contentDescription = null,
-                        tint = palette.accent,
-                        modifier = Modifier.size(25.dp)
-                    )
-                    Spacer(Modifier.width(12.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text(theme.title, color = palette.text, fontWeight = FontWeight.SemiBold)
-                        Text(theme.description, color = palette.muted, style = MaterialTheme.typography.bodySmall)
-                    }
-                    if (selected) {
-                        Icon(Icons.Rounded.CheckCircle, contentDescription = "Etkin", tint = palette.accent)
-                    }
-                }
-            }
-        }
-        Column(
-            Modifier.fillMaxWidth().liquidGlassSurface(
-                shape = RoundedCornerShape(26.dp),
-                tint = palette.card,
-                borderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
-                blurRadius = 30.dp
-            ).padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
             Text(
-                "Gezinme çubuğu",
+                if (isTurkish) "Arayüz stili" else "Interface style",
                 color = palette.text,
                 fontWeight = FontWeight.SemiBold,
                 style = MaterialTheme.typography.titleMedium
             )
-            IapNavigationStyle.entries.forEach { style ->
-                val selected = style == selectedNavigationStyle
+            IapVisualTheme.entries.forEach { theme ->
+                val selected = theme == selectedTheme
                 Row(
                     Modifier.fillMaxWidth()
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(if (selected) palette.accent.copy(alpha = 0.14f) else Color.Transparent)
-                        .clickable { onSelectNavigationStyle(style) }
-                        .padding(horizontal = 14.dp, vertical = 13.dp),
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(if (selected) palette.accent.copy(alpha = 0.13f) else Color.Transparent)
+                        .clickable { onSelectTheme(theme) }
+                        .padding(13.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(
-                        if (style == IapNavigationStyle.MIUIX) Icons.Rounded.Palette else Icons.Rounded.Settings,
-                        contentDescription = null,
-                        tint = palette.accent,
-                        modifier = Modifier.size(24.dp)
-                    )
-                    Spacer(Modifier.width(12.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text(style.title, color = palette.text, fontWeight = FontWeight.SemiBold)
-                        Text(style.description, color = palette.muted, style = MaterialTheme.typography.bodySmall)
+                    Box(
+                        Modifier.size(48.dp).clip(RoundedCornerShape(15.dp))
+                            .background(
+                                when (theme) {
+                                    IapVisualTheme.LIQUID_GLASS -> Brush.linearGradient(listOf(Color(0xFF9DCBFF), Color(0xFF6D83B9), Color(0xFFDAE7FF)))
+                                    IapVisualTheme.MATERIAL_DESIGN -> Brush.linearGradient(listOf(Color(0xFF6750A4), Color(0xFF9A83D8)))
+                                    IapVisualTheme.FROSTED_GLASS -> Brush.linearGradient(listOf(Color(0xFFB7C7D9), Color(0xFF71849C), Color(0xFFE1E9F2)))
+                                    IapVisualTheme.AURORA -> Brush.linearGradient(listOf(Color(0xFF39D5B2), Color(0xFF5E7CE2), Color(0xFFB56AD9)))
+                                }
+                            ),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            when (theme) {
+                                IapVisualTheme.LIQUID_GLASS -> Icons.Rounded.WaterDrop
+                                IapVisualTheme.MATERIAL_DESIGN -> Icons.Rounded.Palette
+                                IapVisualTheme.FROSTED_GLASS -> Icons.Rounded.BlurOn
+                                IapVisualTheme.AURORA -> Icons.Rounded.AutoAwesome
+                            },
+                            contentDescription = null,
+                            tint = Color.White,
+                            modifier = Modifier.size(25.dp)
+                        )
                     }
-                    if (selected) {
-                        Icon(Icons.Rounded.CheckCircle, contentDescription = "Etkin", tint = palette.accent)
+                    Spacer(Modifier.width(13.dp))
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Text(theme.title(isTurkish), color = palette.text, fontWeight = FontWeight.SemiBold)
+                        Text(theme.description(isTurkish), color = palette.muted, style = MaterialTheme.typography.bodySmall)
                     }
+                    if (selected) Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = palette.accent)
                 }
             }
+        }
+
+        Column(
+            Modifier.fillMaxWidth().liquidGlassSurface(
+                shape = RoundedCornerShape(26.dp),
+                tint = palette.card,
+                borderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
+                blurRadius = 18.dp
+            ).padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
             Text(
-                "MIUIX efektleri cihaz desteklemiyorsa otomatik olarak Material 3 çubuğu gösterilir.",
+                if (isTurkish) "Material Design renk paleti" else "Material Design color palette",
+                color = palette.text,
+                fontWeight = FontWeight.SemiBold,
+                style = MaterialTheme.typography.titleMedium
+            )
+            Text(
+                if (isTurkish) "Vurgu rengini seç. Seçimin uygulama genelinde kullanılır." else "Choose an accent palette. Your choice is applied across the app.",
+                color = palette.muted,
+                style = MaterialTheme.typography.bodySmall
+            )
+            IapColorPalette.entries.chunked(3).forEach { rowPalettes ->
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    rowPalettes.forEach { option ->
+                        val selected = option == selectedPalette
+                        Column(
+                            Modifier.weight(1f)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(if (selected) palette.accent.copy(alpha = 0.12f) else Color.Transparent)
+                                .clickable { onSelectPalette(option) }
+                                .padding(9.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Box(
+                                Modifier.fillMaxWidth().height(28.dp).clip(RoundedCornerShape(10.dp))
+                                    .background(Brush.horizontalGradient(listOf(option.primary, option.secondary, option.tertiary)))
+                            )
+                            Text(
+                                option.title(isTurkish),
+                                color = palette.text,
+                                style = MaterialTheme.typography.labelSmall,
+                                maxLines = 1
+                            )
+                            if (selected) Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = palette.accent, modifier = Modifier.size(16.dp))
+                        }
+                    }
+                    repeat(3 - rowPalettes.size) { Spacer(Modifier.weight(1f)) }
+                }
+            }
+        }
+
+        Row(
+            Modifier.fillMaxWidth().liquidGlassSurface(
+                shape = RoundedCornerShape(22.dp),
+                tint = palette.card,
+                borderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
+                blurRadius = 16.dp
+            ).padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text(if (isTurkish) "Koyu tema" else "Dark theme", color = palette.text, fontWeight = FontWeight.SemiBold)
+                Text(if (isTurkish) "Daha düşük ışıkta rahat kullanım" else "Comfortable in low-light environments", color = palette.muted, style = MaterialTheme.typography.bodySmall)
+            }
+            Switch(checked = darkMode, onCheckedChange = onDarkModeChange)
+        }
+
+        Column(
+            Modifier.fillMaxWidth().liquidGlassSurface(
+                shape = RoundedCornerShape(22.dp),
+                tint = palette.card,
+                borderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
+                blurRadius = 14.dp
+            ).padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(5.dp)
+        ) {
+            Text(if (isTurkish) "Dil" else "Language", color = palette.text, fontWeight = FontWeight.SemiBold)
+            Text(
+                if (isTurkish) "Sistem dili: Türkçe" else "System language: English",
+                color = palette.muted,
+                style = MaterialTheme.typography.bodySmall
+            )
+            Text(
+                if (isTurkish) "Uygulama dili cihazının sistem dilini takip eder. Türkçe değilse İngilizce kullanılır." else "The app follows your device language. If it is not Turkish, English is used.",
                 color = palette.muted,
                 style = MaterialTheme.typography.bodySmall
             )
         }
+
+        Text(
+            if (isTurkish) {
+                if (isGlassBlurSupported()) "Liquid Glass efektleri cihazında destekleniyor." else "Bu Android sürümünde hafif cam görünümü kullanılır; ağır bulanıklık ve shader efektleri kapalıdır."
+            } else {
+                if (isGlassBlurSupported()) "Liquid Glass effects are supported on this device." else "A lightweight glass style is used on this Android version; heavy blur and shader effects are disabled."
+            },
+            color = palette.muted,
+            style = MaterialTheme.typography.bodySmall
+        )
+        Spacer(Modifier.height(12.dp))
     }
 }
 
@@ -833,7 +977,7 @@ private fun IapHomeScreen(
                 ) { onNavigate(IapPage.TEST) }
 
                 MenuCard(
-                    title = "Iris ID",
+                    title = if (LocalIapLanguage.current) "Temalar" else "Themes",
                     statusColor = if (enrolled) Color(0xFF117800) else Color(0xFF571616),
                     modifier = Modifier.weight(1f).fillMaxWidth().graphicsLayer {
                         alpha = irisProgress
@@ -890,7 +1034,7 @@ private fun IapHomeScreen(
                     }
                     drawPath(p, palette.muted)
                 }
-                Text("Ana Menü", color = palette.muted, fontSize = 21.sp)
+                Text(if (LocalIapLanguage.current) "Ana Menü" else "Home", color = palette.muted, fontSize = 21.sp)
                 Canvas(Modifier.size(34.dp).clickable { onNavigate(IapPage.SETTINGS) }) {
                     val center = Offset(size.width / 2f, size.height / 2f)
                     drawCircle(palette.muted, radius = size.minDimension * 0.34f, center = center, style = Stroke(3.dp.toPx()))
