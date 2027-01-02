@@ -1032,6 +1032,169 @@ private fun DecisionLogCard(entry: DecisionLogEntry, onDelete: () -> Unit) {
     }
 }
 
+@Composable
+private fun BoxScope.FaceEnrollmentOverlay(
+    poseKey: String,
+    poseLabel: String,
+    progress: Int,
+    total: Int,
+    isLandscape: Boolean,
+    isCapturing: Boolean,
+    status: String,
+    cameraGranted: Boolean,
+    canComplete: Boolean,
+    onGrantCamera: () -> Unit,
+    onComplete: () -> Unit
+) {
+    val palette = LocalIapPalette.current
+    Row(
+        Modifier.align(Alignment.BottomCenter)
+            .fillMaxWidth()
+            .padding(horizontal = if (isLandscape) 14.dp else 10.dp, vertical = 10.dp)
+            .navigationBarsPadding()
+            .liquidGlassSurface(
+                shape = RoundedCornerShape(24.dp),
+                tint = palette.surface.copy(alpha = 0.86f),
+                borderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.72f),
+                blurRadius = 22.dp
+            )
+            .padding(horizontal = 12.dp, vertical = if (isLandscape) 8.dp else 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        FacePoseGuide(
+            poseKey = poseKey,
+            modifier = Modifier.size(if (isLandscape) 82.dp else 104.dp)
+        )
+        Column(
+            Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(5.dp)
+        ) {
+            Text(
+                if (progress >= total) "Face ID hazır" else poseLabel,
+                color = palette.text,
+                fontWeight = FontWeight.SemiBold,
+                style = MaterialTheme.typography.titleMedium,
+                maxLines = 1
+            )
+            Text(
+                if (progress >= total) "Yüz kurulumu tamamlandı." else status,
+                color = palette.muted,
+                style = MaterialTheme.typography.bodySmall,
+                maxLines = 1
+            )
+            Box(
+                Modifier.fillMaxWidth().height(6.dp)
+                    .clip(RoundedCornerShape(50))
+                    .background(palette.muted.copy(alpha = 0.20f))
+            ) {
+                Box(
+                    Modifier.fillMaxWidth((progress.toFloat() / total.coerceAtLeast(1)).coerceIn(0f, 1f))
+                        .fillMaxHeight()
+                        .clip(RoundedCornerShape(50))
+                        .background(palette.accent)
+                )
+            }
+            Text(
+                "${progress.coerceAtMost(total)} / $total",
+                color = palette.muted,
+                style = MaterialTheme.typography.labelSmall
+            )
+        }
+        when {
+            !cameraGranted -> {
+                Button(onClick = onGrantCamera) { Text("Kamera izni") }
+            }
+            canComplete -> {
+                Button(onClick = onComplete) { Text("Tamamla") }
+            }
+            isCapturing -> {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(28.dp),
+                    strokeWidth = 3.dp,
+                    color = palette.accent
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun FacePoseGuide(
+    poseKey: String,
+    modifier: Modifier = Modifier
+) {
+    val palette = LocalIapPalette.current
+    Canvas(modifier = modifier) {
+        val w = size.width
+        val h = size.height
+        val unit = size.minDimension
+        val cx = w * 0.5f
+        val cy = h * 0.5f
+        val head = Path().apply {
+            moveTo(cx, h * 0.12f)
+            cubicTo(w * 0.25f, h * 0.10f, w * 0.18f, h * 0.30f, w * 0.23f, h * 0.57f)
+            cubicTo(w * 0.27f, h * 0.82f, w * 0.39f, h * 0.91f, cx, h * 0.91f)
+            cubicTo(w * 0.61f, h * 0.91f, w * 0.73f, h * 0.82f, w * 0.77f, h * 0.57f)
+            cubicTo(w * 0.82f, h * 0.30f, w * 0.75f, h * 0.10f, cx, h * 0.12f)
+            close()
+        }
+        drawPath(head, palette.accent.copy(alpha = 0.14f))
+        drawPath(head, palette.accent, style = Stroke(width = unit * 0.018f))
+        drawCircle(palette.accent, radius = unit * 0.035f, center = Offset(w * 0.39f, h * 0.43f))
+        drawCircle(palette.accent, radius = unit * 0.035f, center = Offset(w * 0.61f, h * 0.43f))
+        val nose = Path().apply {
+            moveTo(cx, h * 0.46f)
+            lineTo(w * 0.47f, h * 0.58f)
+            lineTo(w * 0.53f, h * 0.58f)
+        }
+        drawPath(nose, palette.accent, style = Stroke(width = unit * 0.018f, cap = StrokeCap.Round))
+        val mouth = Path().apply {
+            moveTo(w * 0.40f, h * 0.68f)
+            quadraticTo(cx, h * 0.75f, w * 0.60f, h * 0.68f)
+        }
+        drawPath(mouth, palette.accent, style = Stroke(width = unit * 0.018f, cap = StrokeCap.Round))
+
+        val direction = when (poseKey) {
+            "yaw_negative" -> Offset(1f, 0f)
+            "yaw_positive" -> Offset(-1f, 0f)
+            "pitch_negative" -> Offset(0f, -1f)
+            "pitch_positive" -> Offset(0f, 1f)
+            else -> Offset(0f, 0f)
+        }
+        if (direction != Offset.Zero) {
+            val start = Offset(cx + direction.x * unit * 0.22f, cy + direction.y * unit * 0.22f)
+            val end = Offset(cx + direction.x * unit * 0.47f, cy + direction.y * unit * 0.47f)
+            drawLine(
+                palette.secondary,
+                start,
+                end,
+                strokeWidth = unit * 0.045f,
+                cap = StrokeCap.Round
+            )
+            val angle = kotlin.math.atan2(direction.y, direction.x)
+            val headSize = unit * 0.12f
+            val left = Offset(
+                end.x - kotlin.math.cos(angle - 0.55f) * headSize,
+                end.y - kotlin.math.sin(angle - 0.55f) * headSize
+            )
+            val right = Offset(
+                end.x - kotlin.math.cos(angle + 0.55f) * headSize,
+                end.y - kotlin.math.sin(angle + 0.55f) * headSize
+            )
+            drawLine(palette.secondary, end, left, unit * 0.045f, cap = StrokeCap.Round)
+            drawLine(palette.secondary, end, right, unit * 0.045f, cap = StrokeCap.Round)
+        } else {
+            drawCircle(
+                palette.secondary.copy(alpha = 0.48f),
+                radius = unit * 0.49f,
+                center = Offset(cx, cy),
+                style = Stroke(width = unit * 0.012f)
+            )
+        }
+    }
+}
+
 private data class EyeOverlayMarker(
     val x: Float,
     val y: Float,
@@ -1874,6 +2037,49 @@ private fun IapTestScreen(
         }
 
         if (enrollmentOnly) {
+            if (captureStage == "FACE") {
+                val poseTarget = poseTracker.nextTarget()
+                val facePoseProgress = poseTracker.counts().values.sum()
+                val facePoseTotal = BiometricEnrollmentStore.FACE_POSE_BUCKETS.size *
+                    BiometricEnrollmentStore.REQUIRED_POSE_SAMPLES
+                val setupStatus = when {
+                    !cameraGranted -> "Kamera izni gerekli."
+                    captureInFlight -> "Yüz yönü taranıyor…"
+                    highResolutionCaptureStatus.contains("başarısız", ignoreCase = true) ||
+                        highResolutionCaptureStatus.contains("algılanamadı", ignoreCase = true) ||
+                        highResolutionCaptureStatus.contains("kaydedilemedi", ignoreCase = true) ->
+                        "Yüzünü biraz daha ortala ve tekrar dene."
+                    poseTarget == null -> "Yüz kurulumu tamamlandı."
+                    else -> "Oku takip ederek başını hafifçe çevir."
+                }
+                val canCompleteFaceSetup = cameraGranted && poseTracker.isComplete() &&
+                    (identityEngine.isEnrolled || identityEngine.enrollmentSampleCount >= 10)
+                FaceEnrollmentOverlay(
+                    poseKey = poseTarget?.key ?: "front",
+                    poseLabel = poseTarget?.label ?: "Tamamlandı",
+                    progress = facePoseProgress,
+                    total = facePoseTotal,
+                    isLandscape = isLandscape,
+                    isCapturing = captureInFlight,
+                    status = setupStatus,
+                    cameraGranted = cameraGranted,
+                    canComplete = canCompleteFaceSetup,
+                    onGrantCamera = { permissionLauncher.launch(Manifest.permission.CAMERA) },
+                    onComplete = {
+                        val identitySaved = identityEngine.isEnrolled || identityEngine.finishEnrollment()
+                        if (identitySaved) {
+                            enrolled = true
+                            isCollecting = false
+                            enrollmentProgress = 0
+                            onEnrollmentChanged(true)
+                            identityStatus = "USER · Iris ID ve Face ID kayıtları tamamlandı"
+                            onEnrollmentCompleted()
+                        } else {
+                            identityStatus = "Ön yüz örnekleri tamamlanamadı. Yüzünüzü karşıya çevirip kameraya sabit tutun."
+                        }
+                    }
+                )
+            } else {
             Column(
                 Modifier.align(Alignment.BottomCenter).fillMaxWidth()
                     .padding(horizontal = 12.dp, vertical = 10.dp)
@@ -2064,6 +2270,7 @@ private fun IapTestScreen(
                         style = MaterialTheme.typography.labelSmall
                     )
                 }
+            }
             }
         } else {
         // Alt kontrol kartı kompakt tutulur; kamera arka planda tam ekran kalır.
