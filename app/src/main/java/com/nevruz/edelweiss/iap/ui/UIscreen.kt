@@ -195,7 +195,8 @@ fun IrisAppScreen(
     val animatedGlowColor by animateColorAsState(colors.glowColor, tween(500), label = "glowColor")
 
     GlassShell(
-        glass = isGlassBlurSupported(),
+        // Use Material navigation for deterministic page changes while CameraX starts/stops.
+        glass = false,
         darkTheme = true,
         items = IrisTab.entries.map { GlassBarItem(it.icon, it.label) },
         selectedIndex = 0,
