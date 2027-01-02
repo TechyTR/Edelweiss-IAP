@@ -1743,13 +1743,17 @@ private fun IapTestScreen(
                             ?: NativeIdentityEngine.DECISION_UNKNOWN
                         // A non-owner is only called STRANGER after sustained screen-facing
                         // gaze. Looking away, uncertain gaze or missing gaze evidence remains UNKNOWN.
-                        val candidate = if (
+                        val candidate = when {
+                            // Identity and gaze are separate signals: a verified USER
+                            // remains USER even while blinking or looking elsewhere.
+                            rawCandidate == NativeIdentityEngine.DECISION_USER ->
+                                NativeIdentityEngine.DECISION_USER
+                            // Only a non-owner who is actually looking at the display
+                            // is surfaced as STRANGER; everyone else remains UNKNOWN.
                             rawCandidate == NativeIdentityEngine.DECISION_STRANGER &&
-                            tracked?.state != com.nevruz.edelweiss.iap.core.vision.AttentionState.LOOKING
-                        ) {
-                            NativeIdentityEngine.DECISION_UNKNOWN
-                        } else {
-                            rawCandidate
+                                tracked?.state != com.nevruz.edelweiss.iap.core.vision.AttentionState.LOOKING ->
+                                NativeIdentityEngine.DECISION_UNKNOWN
+                            else -> rawCandidate
                         }
                         // Do not make face identity dependent on gaze-track creation. A
                         // stable per-frame slot is a fallback while the attention tracker
