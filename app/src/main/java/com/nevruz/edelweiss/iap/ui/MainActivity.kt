@@ -1041,6 +1041,113 @@ private fun DecisionLogCard(entry: DecisionLogEntry, onDelete: () -> Unit) {
 }
 
 @Composable
+private fun BoxScope.IrisEnrollmentOverlay(
+    progress: Int,
+    status: String,
+    cameraGranted: Boolean,
+    isCapturing: Boolean,
+    isLandscape: Boolean,
+    lensFacing: Int,
+    cameraError: String?,
+    onGrantCamera: () -> Unit,
+    onSelectFront: () -> Unit,
+    onSelectBack: () -> Unit
+) {
+    val palette = LocalIapPalette.current
+    Row(
+        Modifier.align(Alignment.BottomCenter)
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp, vertical = 8.dp)
+            .navigationBarsPadding()
+            .liquidGlassSurface(
+                shape = RoundedCornerShape(24.dp),
+                tint = palette.surface.copy(alpha = 0.86f),
+                borderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.72f),
+                blurRadius = 22.dp
+            )
+            .padding(horizontal = 12.dp, vertical = if (isLandscape) 7.dp else 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        IrisEyeGuide(Modifier.size(if (isLandscape) 66.dp else 82.dp))
+        Column(
+            Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(5.dp)
+        ) {
+            Text(
+                "Iris ID · 1/2",
+                color = palette.text,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold
+            )
+            Text(status, color = palette.muted, style = MaterialTheme.typography.bodySmall, maxLines = 1)
+            Box(
+                Modifier.fillMaxWidth().height(6.dp)
+                    .clip(RoundedCornerShape(50))
+                    .background(palette.muted.copy(alpha = 0.20f))
+            ) {
+                Box(
+                    Modifier.fillMaxWidth((progress / 10f).coerceIn(0f, 1f))
+                        .fillMaxHeight()
+                        .clip(RoundedCornerShape(50))
+                        .background(palette.accent)
+                )
+            }
+            Text("$progress / 10", color = palette.muted, style = MaterialTheme.typography.labelSmall)
+            if (cameraError != null) {
+                Text(cameraError, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelSmall, maxLines = 1)
+            }
+        }
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(3.dp)
+        ) {
+            if (!cameraGranted) {
+                Button(onClick = onGrantCamera) { Text("İzin") }
+            } else if (isCapturing) {
+                CircularProgressIndicator(Modifier.size(26.dp), strokeWidth = 3.dp, color = palette.accent)
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                TextButton(
+                    onClick = onSelectFront,
+                    contentPadding = PaddingValues(horizontal = 7.dp, vertical = 2.dp)
+                ) {
+                    Text(if (lensFacing == CameraSelector.LENS_FACING_FRONT) "✓ Ön" else "Ön", style = MaterialTheme.typography.labelMedium)
+                }
+                TextButton(
+                    onClick = onSelectBack,
+                    contentPadding = PaddingValues(horizontal = 7.dp, vertical = 2.dp)
+                ) {
+                    Text(if (lensFacing == CameraSelector.LENS_FACING_BACK) "✓ Arka" else "Arka", style = MaterialTheme.typography.labelMedium)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun IrisEyeGuide(modifier: Modifier = Modifier) {
+    val palette = LocalIapPalette.current
+    Canvas(modifier) {
+        val cx = size.width * 0.5f
+        val cy = size.height * 0.5f
+        val rx = size.width * 0.43f
+        val ry = size.height * 0.28f
+        val eye = Path().apply {
+            moveTo(cx - rx, cy)
+            cubicTo(cx - rx * 0.45f, cy - ry * 1.8f, cx + rx * 0.45f, cy - ry * 1.8f, cx + rx, cy)
+            cubicTo(cx + rx * 0.45f, cy + ry * 1.8f, cx - rx * 0.45f, cy + ry * 1.8f, cx - rx, cy)
+            close()
+        }
+        drawPath(eye, palette.accent.copy(alpha = 0.13f))
+        drawPath(eye, palette.accent, style = Stroke(width = size.minDimension * 0.035f))
+        drawCircle(palette.accent.copy(alpha = 0.18f), size.minDimension * 0.22f, Offset(cx, cy))
+        drawCircle(palette.accent, size.minDimension * 0.13f, Offset(cx, cy))
+        drawCircle(Color.White.copy(alpha = 0.9f), size.minDimension * 0.045f, Offset(cx - size.minDimension * 0.045f, cy - size.minDimension * 0.05f))
+    }
+}
+
+@Composable
 private fun BoxScope.FaceEnrollmentOverlay(
     poseKey: String,
     poseLabel: String,
@@ -2109,196 +2216,39 @@ private fun IapTestScreen(
                     }
                 )
             } else {
-            Column(
-                Modifier.align(Alignment.BottomCenter).fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 10.dp)
-                    .heightIn(max = if (isLandscape) 168.dp else 290.dp)
-                    .liquidGlassSurface(
-                        shape = RoundedCornerShape(22.dp),
-                        tint = palette.surface.copy(alpha = 0.72f),
-                        borderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.66f),
-                        blurRadius = 24.dp
-                    )
-                    .padding(horizontal = 14.dp, vertical = 10.dp)
-                    .verticalScroll(rememberScrollState()),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                Text(
-                    "Iris ID kurulumu",
-                    color = palette.text,
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold
-                )
-                Text(
-                    when {
-                        !cameraGranted -> "Kamera izni vererek kayda başla."
-                        captureStage == "IRIS" -> "Aşama 1/2 · İki gözün yüksek çözünürlüklü iris dokusu ayrı ayrı kaydediliyor."
-                        else -> "Aşama 2/2 · Ok yönünde başını çevir."
+                val irisProgress = biometricStore.irisCount(0) + biometricStore.irisCount(1)
+                val irisStatus = when {
+                    !cameraGranted -> "Kamera izni gerekli."
+                    captureInFlight -> "Göz örneği alınıyor…"
+                    highResolutionCaptureStatus.contains("kaydedildi", ignoreCase = true) -> "Örnek kaydedildi."
+                    highResolutionCaptureStatus.contains("benzer", ignoreCase = true) -> "Başını hafifçe değiştir."
+                    highResolutionCaptureStatus.contains("kaydedilemedi", ignoreCase = true) -> "Daha aydınlık ve net bir görüntü dene."
+                    highResolutionCaptureStatus.contains("algılanamadı", ignoreCase = true) -> "Yüzünü kameranın ortasına getir."
+                    else -> "Yüzünü kameraya ortala, iki gözün görünsün."
+                }
+                IrisEnrollmentOverlay(
+                    progress = irisProgress.coerceAtMost(10),
+                    status = irisStatus,
+                    cameraGranted = cameraGranted,
+                    isCapturing = captureInFlight,
+                    isLandscape = isLandscape,
+                    lensFacing = cameraLensFacing,
+                    cameraError = cameraError,
+                    onGrantCamera = { permissionLauncher.launch(Manifest.permission.CAMERA) },
+                    onSelectFront = {
+                        cameraLensFacing = CameraSelector.LENS_FACING_FRONT
+                        speechEngine.speak("Ön kamera.", TextToSpeech.QUEUE_FLUSH, null, "iap-camera-mode")
                     },
-                    color = palette.muted,
-                    style = MaterialTheme.typography.labelSmall,
-                    maxLines = 2
-                )
-                Row(
-                    Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    TextButton(
-                        modifier = Modifier.weight(1f),
-                        onClick = {
-                            cameraLensFacing = CameraSelector.LENS_FACING_FRONT
-                            speechEngine.speak("Ön kamera seçildi.", TextToSpeech.QUEUE_FLUSH, null, "iap-camera-mode")
-                        }
-                    ) {
-                        Text(
-                            if (cameraLensFacing == CameraSelector.LENS_FACING_FRONT) "✓ Ön kamera" else "Ön kamera",
-                            color = Color(0xFF9EDFF5)
+                    onSelectBack = {
+                        cameraLensFacing = CameraSelector.LENS_FACING_BACK
+                        speechEngine.speak(
+                            "Arka kamerayı kullan. Telefonu yüzünüze çevirin.",
+                            TextToSpeech.QUEUE_FLUSH,
+                            null,
+                            "iap-camera-mode"
                         )
                     }
-                    TextButton(
-                        modifier = Modifier.weight(1f),
-                        onClick = {
-                            cameraLensFacing = CameraSelector.LENS_FACING_BACK
-                            speechEngine.speak(
-                                "Telefonu arka kameralar size bakacak şekilde çevirin. Ekranı görmeniz gerekmez; sesli yönergeleri izleyin.",
-                                TextToSpeech.QUEUE_FLUSH,
-                                null,
-                                "iap-camera-mode"
-                            )
-                        }
-                    ) {
-                        Text(
-                            if (cameraLensFacing == CameraSelector.LENS_FACING_BACK) "✓ Arka kamera" else "Arka kamera",
-                            color = Color(0xFF9EDFF5)
-                        )
-                    }
-                }
-                Text(
-                    cameraCapabilityReport.summary,
-                    color = Color.White.copy(alpha = 0.60f),
-                    style = MaterialTheme.typography.labelSmall,
-                    maxLines = 1
                 )
-                Text(
-                    if (captureStage == "IRIS") {
-                        "Sol göz: ${biometricStore.irisCount(0)}/5 · Sağ göz: ${biometricStore.irisCount(1)}/5"
-                    } else {
-                        val counts = poseTracker.counts()
-                        "Yüz kurulumu: ${counts.values.sum()}/${BiometricEnrollmentStore.FACE_POSE_BUCKETS.size * BiometricEnrollmentStore.REQUIRED_POSE_SAMPLES}"
-                    },
-                    color = Color(0xFF9EDFF5),
-                    style = MaterialTheme.typography.labelMedium
-                )
-                Text(
-                    highResolutionCaptureStatus,
-                    color = Color.White.copy(alpha = 0.78f),
-                    style = MaterialTheme.typography.labelSmall,
-                    maxLines = 3
-                )
-                if (cameraGranted && (captureStage == "IRIS" || !poseTracker.isComplete())) {
-                    Text(
-                        if (captureInFlight) "Otomatik çekim yapılıyor…" else "Otomatik çekim açık · netlik ve poz uygun olduğunda kayıt alınır.",
-                        color = Color(0xFF9EDFF5),
-                        style = MaterialTheme.typography.labelSmall,
-                        maxLines = 2
-                    )
-                }
-                val currentCaptureProgress = if (captureStage == "IRIS") {
-                    biometricStore.irisCount(0) + biometricStore.irisCount(1)
-                } else {
-                    poseTracker.counts().values.sum()
-                }
-                val currentCaptureTarget = if (captureStage == "IRIS") 10 else
-                    BiometricEnrollmentStore.FACE_POSE_BUCKETS.size * BiometricEnrollmentStore.REQUIRED_POSE_SAMPLES
-                Box(
-                    Modifier.fillMaxWidth().height(7.dp)
-                        .clip(RoundedCornerShape(50))
-                        .background(Color.White.copy(alpha = 0.16f))
-                ) {
-                    Box(
-                        Modifier.fillMaxWidth(
-                            (currentCaptureProgress.toFloat() / currentCaptureTarget).coerceIn(0f, 1f)
-                        )
-                            .fillMaxHeight()
-                            .background(Color(0xFF7DD9FF))
-                    )
-                }
-                Text(
-                    if (captureStage == "IRIS") {
-                        "${currentCaptureProgress.coerceAtMost(10)} / 10 göz dokusu örneği"
-                    } else {
-                        "${currentCaptureProgress.coerceAtMost(currentCaptureTarget)} / $currentCaptureTarget yüz yönü"
-                    },
-                    color = Color(0xFF9EDFF5),
-                    style = MaterialTheme.typography.labelMedium
-                )
-                if (cameraGranted) {
-                    val highResolutionProfileComplete =
-                        biometricStore.irisCount(0) >= BiometricEnrollmentStore.REQUIRED_IRIS_SAMPLES &&
-                            biometricStore.irisCount(1) >= BiometricEnrollmentStore.REQUIRED_IRIS_SAMPLES &&
-                            poseTracker.isComplete()
-                    val legacyProfileReady = identityEngine.isEnrolled || identityEngine.enrollmentSampleCount >= 10
-                    Button(
-                        enabled = highResolutionProfileComplete && legacyProfileReady && !isImportingImages,
-                        onClick = {
-                            val identitySaved = identityEngine.isEnrolled || identityEngine.finishEnrollment()
-                            if (identitySaved) {
-                                enrolled = true
-                                isCollecting = false
-                                enrollmentProgress = 0
-                                onEnrollmentChanged(true)
-                                identityStatus = "USER · Iris ID ve Face ID kayıtları tamamlandı"
-                                onEnrollmentCompleted()
-                            } else {
-                                identityStatus = "Face ID temel profili tamamlanamadı. Ön açıdan daha fazla kaliteli örnek al."
-                            }
-                        },
-                        modifier = Modifier.fillMaxWidth().height(50.dp),
-                        shape = RoundedCornerShape(16.dp)
-                    ) {
-                        Text("Kaydı tamamla")
-                    }
-                    TextButton(
-                        enabled = !isImportingImages,
-                        onClick = {
-                            imagePickerLauncher.launch(
-                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                            )
-                        }
-                    ) {
-                        Text(
-                            if (isImportingImages) "Fotoğraflar işleniyor…" else "Farklı açılardan fotoğraf ekle",
-                            color = Color(0xFF9EDFF5)
-                        )
-                    }
-                    Text(
-                        imageImportStatus,
-                        color = Color.White.copy(alpha = 0.62f),
-                        style = MaterialTheme.typography.labelSmall,
-                        maxLines = 2
-                    )
-                } else {
-                    Button(
-                        onClick = { permissionLauncher.launch(Manifest.permission.CAMERA) },
-                        modifier = Modifier.fillMaxWidth().height(50.dp),
-                        shape = RoundedCornerShape(16.dp)
-                    ) {
-                        Text("Kamera izni ver")
-                    }
-                }
-                Text(
-                    "Fotoğraflar yalnızca bellekte işlenir; sayısal iris ve yüz örnekleri Android Keystore ile şifrelenerek cihazda tutulur. Sunucuya gönderilmez.",
-                    color = Color.White.copy(alpha = 0.56f),
-                    style = MaterialTheme.typography.labelSmall
-                )
-                if (cameraError != null) {
-                    Text(
-                        cameraError.orEmpty(),
-                        color = Color(0xFFFFAAA3),
-                        style = MaterialTheme.typography.labelSmall
-                    )
-                }
             }
             }
         } else {
