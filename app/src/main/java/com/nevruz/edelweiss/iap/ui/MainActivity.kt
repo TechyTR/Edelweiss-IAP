@@ -472,7 +472,7 @@ logRepository = decisionLog,
                         }
                     ) {
                         IapInfoScreen(
-                            title = "Hakkında",
+                            title = if (isTurkish) "Hakkında" else "About",
                             onBack = { selectedNavigationIndex = 0; page = IapPage.HOME },
                             glassContent = false
                         ) {
@@ -486,17 +486,17 @@ logRepository = decisionLog,
                                 verticalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
                                 Text("Iris Analyzer Privacy", color = palette.text, style = MaterialTheme.typography.titleMedium)
-                                Text("Sürüm ${BuildConfig.VERSION_NAME}", color = palette.secondary, style = MaterialTheme.typography.labelLarge)
+                                Text((if (isTurkish) "Sürüm " else "Version ") + BuildConfig.VERSION_NAME, color = palette.secondary, style = MaterialTheme.typography.labelLarge)
                                 Text(
-                                    "Iris, ön kamera görüntüsünden göz bölgelerini analiz etmeyi ve cihaz üzerinde deneysel bir Iris ID profili oluşturmayı amaçlayan bir gizlilik projesidir.",
+                                    if (isTurkish) "Iris, ön kamera görüntüsünden göz bölgelerini analiz etmeyi ve cihaz üzerinde deneysel bir Iris ID profili oluşturmayı amaçlayan bir gizlilik projesidir." else "Iris is a privacy project that analyzes eye regions from the front camera and creates an experimental Iris ID profile on-device.",
                                     color = palette.muted
                                 )
                                 Text(
-                                    "Kamera yalnızca Test ekranı açıkken ve kamera izni verildiğinde çalışır. Analiz ve öğrenme kayıtları cihazda tutulur.",
+                                    if (isTurkish) "Kamera yalnızca Test ekranı açıkken ve kamera izni verildiğinde çalışır. Analiz ve öğrenme kayıtları cihazda tutulur." else "The camera runs only while the Test screen is open and permission is granted. Analysis and learning logs stay on this device.",
                                     color = palette.muted
                                 )
                                 Text(
-                                    "Önemli: Mevcut RGB tabanlı tanımlayıcı doğrulanmış iris biyometrisi veya güvenlik doğrulaması değildir.",
+                                    if (isTurkish) "Önemli: Mevcut RGB tabanlı tanımlayıcı doğrulanmış iris biyometrisi veya güvenlik doğrulaması değildir." else "Important: The current RGB-based descriptor is not verified iris biometrics or a security authenticator.",
                                     color = palette.muted
                                 )
                                 Text(
@@ -506,7 +506,7 @@ logRepository = decisionLog,
                                 )
                             }
                             Text(
-                                "Lisans · GNU General Public License v3.0",
+                                if (isTurkish) "Lisans · GNU General Public License v3.0" else "License · GNU General Public License v3.0",
                                 color = palette.text,
                                 style = MaterialTheme.typography.titleMedium
                             )
@@ -530,7 +530,7 @@ logRepository = decisionLog,
                                 }
                             }
                             Text(
-                                "Üçüncü taraf açık kaynak bileşenlerin lisansları THIRD_PARTY_NOTICES.md dosyasında listelenmiştir.",
+                                if (isTurkish) "Üçüncü taraf açık kaynak bileşenlerin lisansları THIRD_PARTY_NOTICES.md dosyasında listelenmiştir." else "Licenses for third-party open-source components are listed in THIRD_PARTY_NOTICES.md.",
                                 color = palette.muted
                             )
                         }
@@ -545,12 +545,11 @@ logRepository = decisionLog,
                         }
                     ) {
                         IapInfoScreen(
-                            title = "Gizlilik Modu",
+                            title = if (isTurkish) "Gizlilik Modu" else "Privacy Mode",
                             onBack = { selectedNavigationIndex = 0; page = IapPage.HOME }
                         ) {
                         Text(
-                            "Kamera yalnızca Test ekranını açıp izin verdiğinde çalışır. " +
-                                "Bu prototip arka planda gizlice kamera kullanmaz.",
+                            if (isTurkish) "Kamera yalnızca Test ekranını açıp izin verdiğinde çalışır. Bu prototip arka planda gizlice kamera kullanmaz." else "The camera runs only after you open the Test screen and grant permission. This prototype does not secretly use the camera in the background.",
                             color = palette.muted
                         )
                         Row(
@@ -558,15 +557,18 @@ logRepository = decisionLog,
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text("Gizlilik modu", color = palette.text)
+                            Text(if (isTurkish) "Gizlilik modu" else "Privacy mode", color = palette.text)
                             Switch(
                                 checked = privacyEnabled,
                                 onCheckedChange = { privacyEnabled = it }
                             )
                         }
                         Text(
-                            if (privacyEnabled) "Etkin · yerel ve kullanıcı kontrollü çalışma"
-                            else "Kapalı · kamera yine yalnızca Test ekranında başlatılır",
+                            if (privacyEnabled) {
+                                if (isTurkish) "Etkin · yerel ve kullanıcı kontrollü çalışma" else "On · local and user-controlled operation"
+                            } else {
+                                if (isTurkish) "Kapalı · kamera yine yalnızca Test ekranında başlatılır" else "Off · the camera still starts only on the Test screen"
+                            },
                             color = palette.muted
                         )
                         }
@@ -613,7 +615,7 @@ logRepository = decisionLog,
                         }
                     ) {
                         IapInfoScreen(
-                            title = "Ayarlar",
+                            title = if (isTurkish) "Ayarlar" else "Settings",
                             onBack = { selectedNavigationIndex = 0; page = IapPage.HOME }
                         ) {
                         Text("Iris Analyzer Privacy · 1.0", color = palette.text)
@@ -1118,7 +1120,7 @@ private fun IapInfoScreen(
             .padding(24.dp),
         verticalArrangement = Arrangement.spacedBy(18.dp)
     ) {
-        TextButton(onClick = onBack) { Text("‹  Ana Menü", color = palette.muted) }
+        TextButton(onClick = onBack) { Text(if (LocalIapLanguage.current) "‹  Ana Menü" else "‹  Home", color = palette.muted) }
         Text(title, color = palette.text, fontSize = 30.sp)
         if (glassContent) {
             Column(
@@ -1183,6 +1185,7 @@ private fun IapLearningLogScreen(
     onBack: () -> Unit
 ) {
     val palette = LocalIapPalette.current
+    val isTurkish = LocalIapLanguage.current
     var entries by remember { mutableStateOf(repository.readAll()) }
     var notice by remember { mutableStateOf<String?>(null) }
 
@@ -1197,11 +1200,9 @@ private fun IapLearningLogScreen(
             Spacer(Modifier.weight(1f))
             Text(entries.size.toString() + "/250", color = palette.muted, style = MaterialTheme.typography.labelMedium)
         }
-        Text("Öğrenme Günlüğü", color = palette.text, fontSize = 28.sp, fontWeight = FontWeight.Medium)
+        Text(if (isTurkish) "Öğrenme Günlüğü" else "Learning Log", color = palette.text, fontSize = 28.sp, fontWeight = FontWeight.Medium)
         Text(
-            "Motorun kararları, iki gözün ayrı skorları ve öğrenme olayları burada tutulur. " +
-                "Kayıtlar yalnızca bu cihazda saklanır; kamera görüntüsü veya özellik vektörü kaydedilmez. " +
-                "Öğrenmeye eklenmiş hatalı bir kaydı silmek, ilgili örneği iki göz belleğinden de geri alır.",
+            if (isTurkish) "Motorun kararları, iki gözün ayrı skorları ve öğrenme olayları burada tutulur. Kayıtlar yalnızca bu cihazda saklanır; kamera görüntüsü veya özellik vektörü kaydedilmez. Öğrenmeye eklenmiş hatalı bir kaydı silmek, ilgili örneği iki göz belleğinden de geri alır." else "Engine decisions, separate scores for each eye, and learning events are listed here. Logs stay on this device; camera frames and feature vectors are not stored. Deleting an incorrect learned entry also rolls its sample back from both eye memories.",
             color = palette.muted,
             style = MaterialTheme.typography.bodySmall
         )
@@ -1213,12 +1214,12 @@ private fun IapLearningLogScreen(
                 repository.clear()
                 entries = emptyList()
                 notice = "Günlük temizlendi. Bellekte bulunan öğrenme örnekleri de geri alındı."
-            }) { Text("Tüm kayıtları sil", color = Color(0xFFFF9A90)) }
+            }) { Text(if (isTurkish) "Tüm kayıtları sil" else "Delete all logs", color = Color(0xFFFF9A90)) }
         }
         notice?.let { Text(it, color = palette.secondary, style = MaterialTheme.typography.bodySmall) }
         if (entries.isEmpty()) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Text("Henüz karar kaydı yok.", color = palette.muted)
+                Text(if (isTurkish) "Henüz karar kaydı yok." else "No decision logs yet.", color = palette.muted)
             }
         } else {
             LazyColumn(
