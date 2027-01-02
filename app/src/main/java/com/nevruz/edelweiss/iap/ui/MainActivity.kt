@@ -2083,7 +2083,7 @@ private fun IapTestScreen(
             Column(
                 Modifier.align(Alignment.BottomCenter).fillMaxWidth()
                     .padding(horizontal = 12.dp, vertical = 10.dp)
-                    .heightIn(max = 290.dp)
+                    .heightIn(max = if (isLandscape) 168.dp else 290.dp)
                     .liquidGlassSurface(
                         shape = RoundedCornerShape(22.dp),
                         tint = palette.surface.copy(alpha = 0.72f),
@@ -2278,6 +2278,8 @@ private fun IapTestScreen(
             Modifier.align(Alignment.BottomCenter).fillMaxWidth()
                 .padding(horizontal = 14.dp)
                 .padding(bottom = if (calibrationTargetIndex in calibrationTargets.indices) 24.dp else 100.dp)
+                .heightIn(max = if (isLandscape) 132.dp else 360.dp)
+                .verticalScroll(rememberScrollState())
                 .liquidGlassSurface(
                     shape = RoundedCornerShape(22.dp),
                     tint = palette.surface.copy(alpha = 0.76f),
