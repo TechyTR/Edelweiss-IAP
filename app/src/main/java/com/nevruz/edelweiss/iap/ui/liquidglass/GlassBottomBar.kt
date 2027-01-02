@@ -580,9 +580,9 @@ private fun GlassBar(
             )
         }
 
-        // 交互覆盖层：放在最后（命中优先级最高），自己处理按下/拖动/点击。
-        // 原实现依赖父级监听 Initial/Main pass，但在部分设备（如 API 36 的 ColorOS）上
-        // 父级收不到指针事件，导致按压缩放/拖动切换完全失效，故改为顶层覆盖层直接处理。
+        // Top-level interaction overlay keeps tab taps reliable across devices.
+        // Drag navigation is intentionally disabled: it previously allowed a
+        // short swipe to change pages unexpectedly or leave the shell mid-gesture.
         val touchSlop = with(density) { 8.dp.toPx() }
         Box(
             Modifier
@@ -592,28 +592,28 @@ private fun GlassBar(
                         val down = awaitFirstDown(requireUnconsumed = false)
                         val startPos = down.position
                         var travelled = 0f
-                        with(dampedDragAnimation) { onDragStarted(startPos) }
-                        dampedDragAnimation.press()
                         var lifted = false
+                        dampedDragAnimation.press()
                         while (true) {
                             val event = awaitPointerEvent()
                             val change = event.changes.fastFirstOrNull { it.id == down.id } ?: break
                             if (change.changedToUpIgnoreConsumed()) {
                                 lifted = true
+                                change.consume()
                                 break
                             }
                             val delta = change.positionChangeIgnoreConsumed()
                             if (delta != Offset.Zero) {
                                 travelled += delta.getDistance()
-                                with(dampedDragAnimation) { onDrag(IntSize.Zero, delta) }
-                                change.consume()
+                                if (travelled >= touchSlop) {
+                                    // Ignore the gesture as a swipe; never switch tabs by dragging.
+                                    change.consume()
+                                }
                             }
                         }
                         if (lifted && travelled < touchSlop) {
-                            // 位移极小 → 视为点击
                             activateTab(indexAt(startPos.x))
                         }
-                        with(dampedDragAnimation) { onDragStopped() }
                         dampedDragAnimation.release()
                     }
                 }
