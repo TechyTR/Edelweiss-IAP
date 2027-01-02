@@ -36,6 +36,9 @@ import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.DarkMode
+import androidx.compose.material.icons.rounded.WaterDrop
+import androidx.compose.material.icons.rounded.BlurOn
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.staticCompositionLocalOf
