@@ -32,6 +32,14 @@ class HeadGazeFusionEngineTest {
         assertTrue(result.screenAlignment > 0.56f)
     }
 
+    @Test fun normalPhoneViewingOffsetStillCountsAsDirect() {
+        val result = HeadGazeFusionEngine.evaluate(
+            face(yaw = 0.02f, left = 0.20f, right = 0.19f)
+        )
+        assertEquals(GazeMode.DIRECT, result.mode)
+        assertTrue("Natural eye offset should retain usable alignment", result.screenAlignment >= 0.56f)
+    }
+
     @Test fun headAndEyesPointingAwayAreNotLooking() {
         val result = HeadGazeFusionEngine.evaluate(face(yaw = 0.19f, left = 0.32f, right = 0.31f))
         assertEquals(GazeMode.AWAY, result.mode)
