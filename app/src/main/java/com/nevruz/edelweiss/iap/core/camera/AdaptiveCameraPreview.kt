@@ -123,7 +123,10 @@ fun AdaptiveCameraPreview(
                     // still flash. The front camera keeps its existing screen flash.
                     .setFlashMode(
                         if (lensFacing == CameraSelector.LENS_FACING_BACK) {
-                            ImageCapture.FLASH_MODE_ON
+                            // Let CameraX trigger the rear flash only when exposure needs it.
+                            // Forcing FLASH_MODE_ON was causing a bright pulse on every
+                            // morning/daylight capture and making subjects blink.
+                            ImageCapture.FLASH_MODE_AUTO
                         } else {
                             ImageCapture.FLASH_MODE_OFF
                         }
