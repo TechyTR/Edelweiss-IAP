@@ -317,9 +317,12 @@ logRepository = decisionLog,
                         IapTestScreen(
                             identityEngine = identityEngine,
                             biometricStore = biometricStore,
-cameraLensFacing = selectedCameraLensFacing,
-onCameraLensFacingChange = { selectedCameraLensFacing = it },
-logRepository = decisionLog,
+                            // The live test camera must always use the front-facing lens.
+                            // Enrollment may use the rear lens, but that choice must not
+                            // leak into the normal test screen.
+                            cameraLensFacing = CameraSelector.LENS_FACING_FRONT,
+                            onCameraLensFacingChange = { },
+                            logRepository = decisionLog,
                             onLogChanged = { logRevision++ },
                             onBack = { selectedNavigationIndex = 0; page = IapPage.HOME },
                             onSettings = { page = IapPage.SETTINGS },
