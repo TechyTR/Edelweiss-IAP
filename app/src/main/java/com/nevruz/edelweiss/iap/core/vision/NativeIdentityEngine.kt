@@ -234,15 +234,24 @@ class NativeIdentityEngine(
         return evaluateFaceShape(faceDescriptor, headYawProxy)
     }
 
-    private fun evaluateFaceShape(descriptor: FloatArray?, headYawProxy: Float): Int {
-        if (!FaceShapeDescriptor.isCompatible(descriptor)) return DECISION_UNKNOWN
+    /**
+     * Returns the closest normalized face-shape distance to the enrolled profile.
+     * This is diagnostic evidence for the Test camera, not a probability score.
+     */
+    @Synchronized
+    fun faceIdentityDistance(faceDescriptor: FloatArray?): Float? {
+        if (!isEnrolled || !hasFaceIdentityProfile ||
+            !FaceShapeDescriptor.isCompatible(faceDescriptor)
+        ) return null
         val poseSamples = biometricStore?.facePoseDescriptors().orEmpty()
-        val allSamples = faceSamples.asSequence() + poseSamples.asSequence()
-        val nearestDistance = allSamples
+        return (faceSamples.asSequence() + poseSamples.asSequence())
             .filter { FaceShapeDescriptor.isCompatible(it) }
-            .mapNotNull { FaceShapeDescriptor.distance(it, descriptor!!) }
-            .minOrNull() ?: return DECISION_UNKNOWN
+            .mapNotNull { FaceShapeDescriptor.distance(it, faceDescriptor!!) }
+            .minOrNull()
+    }
 
+    private fun evaluateFaceShape(descriptor: FloatArray?, headYawProxy: Float): Int {
+        val nearestDistance = faceIdentityDistance(descriptor) ?: return DECISION_UNKNOWN
         return when {
             nearestDistance <= FACE_OWNER_MAX_DISTANCE -> DECISION_USER
             abs(headYawProxy) <= MAX_STRANGER_YAW_PROXY &&
