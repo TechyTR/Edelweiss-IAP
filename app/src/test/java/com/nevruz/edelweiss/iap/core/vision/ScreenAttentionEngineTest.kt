@@ -75,6 +75,37 @@ class ScreenAttentionEngineTest {
         )
     }
 
+    @Test fun privacyLabelsRequireGazeForNonOwnersButNeverForTheUser() {
+        assertEquals(
+            NativeIdentityEngine.DECISION_USER,
+            ScreenPrivacyDecisionPolicy.resolve(
+                NativeIdentityEngine.DECISION_USER,
+                AttentionState.UNKNOWN
+            )
+        )
+        assertEquals(
+            NativeIdentityEngine.DECISION_STRANGER,
+            ScreenPrivacyDecisionPolicy.resolve(
+                NativeIdentityEngine.DECISION_UNKNOWN,
+                AttentionState.LOOKING
+            )
+        )
+        assertEquals(
+            NativeIdentityEngine.DECISION_STRANGER,
+            ScreenPrivacyDecisionPolicy.resolve(
+                NativeIdentityEngine.DECISION_STRANGER,
+                AttentionState.LOOKING
+            )
+        )
+        assertEquals(
+            NativeIdentityEngine.DECISION_UNKNOWN,
+            ScreenPrivacyDecisionPolicy.resolve(
+                NativeIdentityEngine.DECISION_STRANGER,
+                AttentionState.UNKNOWN
+            )
+        )
+    }
+
     private fun directFace() = FaceAttentionObservation(
         centerX = 0.5f, centerY = 0.5f, width = 0.25f, height = 0.35f,
         headYawProxy = 0f, headPitchProxy = 0.3f,
@@ -123,27 +154,27 @@ class ScreenAttentionEngineTest {
         assertEquals(0f, owner.confidence)
         assertEquals(GazeMode.UNCERTAIN, owner.gazeMode)
 
-        engine.process(faces, 300L)
-        val third = engine.process(faces, 650L)
+        engine.process(faces, 300L, directlyVerifiedOwnerIndex = 1)
+        val third = engine.process(faces, 650L, directlyVerifiedOwnerIndex = 1)
         assertEquals(AttentionState.EXEMPT, third.people.single { it.isOwner }.state)
         assertTrue(third.people.filterNot { it.isOwner }.all {
             it.state == AttentionState.LOOKING
         })
     }
 
-    @Test fun knownNonOwnerReleasesPreviouslyExemptOwnerTrack() {
+    @Test fun previousOwnerTrackIsReevaluatedWhenNotVerifiedInCurrentFrame() {
         val engine = ScreenAttentionEngine()
         val face = listOf(directFace())
         assertEquals(
             AttentionState.EXEMPT,
             engine.process(face, 100L, directlyVerifiedOwnerIndex = 0).people.single().state
         )
-        assertEquals(
-            AttentionState.UNKNOWN,
-            engine.process(face, 200L, knownNonOwnerIndices = setOf(0)).people.single().state
-        )
-        engine.process(face, 400L, knownNonOwnerIndices = setOf(0))
-        val looking = engine.process(face, 600L, knownNonOwnerIndices = setOf(0)).people.single()
+        val firstNonOwnerFrame = engine.process(face, 250L).people.single()
+        assertFalse(firstNonOwnerFrame.isOwner)
+        assertEquals(AttentionState.UNKNOWN, firstNonOwnerFrame.state)
+
+        engine.process(face, 450L)
+        val looking = engine.process(face, 700L).people.single()
         assertFalse(looking.isOwner)
         assertEquals(AttentionState.LOOKING, looking.state)
     }

@@ -80,3 +80,21 @@ class FaceIdentityDecisionStabilizer(
     @Synchronized
     fun reset() = evidenceByTrack.clear()
 }
+
+/**
+ * Resolves the privacy-facing label independently from biometric similarity.
+ * A verified owner is always USER. A non-owner/ambiguous face becomes STRANGER
+ * only after sustained screen-facing gaze; otherwise it remains UNKNOWN.
+ */
+object ScreenPrivacyDecisionPolicy {
+    fun resolve(
+        rawIdentityDecision: Int,
+        attentionState: AttentionState?
+    ): Int = when {
+        rawIdentityDecision == NativeIdentityEngine.DECISION_USER ->
+            NativeIdentityEngine.DECISION_USER
+        attentionState == AttentionState.LOOKING ->
+            NativeIdentityEngine.DECISION_STRANGER
+        else -> NativeIdentityEngine.DECISION_UNKNOWN
+    }
+}

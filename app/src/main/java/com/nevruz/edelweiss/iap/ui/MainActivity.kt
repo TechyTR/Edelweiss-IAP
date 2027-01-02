@@ -37,6 +37,7 @@ import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
@@ -80,6 +81,7 @@ import com.nevruz.edelweiss.iap.core.sensor.SensorFusionController
 import com.nevruz.edelweiss.iap.core.vision.GazeCalibrationEngine
 import com.nevruz.edelweiss.iap.core.vision.GazeCalibrationSample
 import com.nevruz.edelweiss.iap.core.vision.FaceIdentityDecisionStabilizer
+import com.nevruz.edelweiss.iap.core.vision.ScreenPrivacyDecisionPolicy
 import com.nevruz.edelweiss.iap.core.vision.FaceAttentionObservation
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -160,9 +162,9 @@ class MainActivity : ComponentActivity() {
                 !identityEngine.hasFaceIdentityProfile -> IapPage.IRIS_ID
                 else -> IapPage.HOME
             }
-            var page by remember { mutableStateOf(initialPage) }
+            var page by rememberSaveable { mutableStateOf(initialPage) }
             var themeReturnPage by remember { mutableStateOf(IapPage.IRIS_ID) }
-            var selectedNavigationIndex by remember {
+            var selectedNavigationIndex by rememberSaveable {
                 mutableIntStateOf(
                     when (initialPage) {
                         IapPage.ONBOARDING -> 1
@@ -172,7 +174,7 @@ class MainActivity : ComponentActivity() {
                 )
             }
             var enrolled by remember { mutableStateOf(identityEngine.isEnrolled) }
-            var selectedCameraLensFacing by remember {
+            var selectedCameraLensFacing by rememberSaveable {
                 mutableIntStateOf(CameraSelector.LENS_FACING_FRONT)
             }
             var navigationStyle by remember {
@@ -270,6 +272,8 @@ class MainActivity : ComponentActivity() {
                 when (page) {
                     IapPage.HOME -> IrisAppScreen(
                         initialTheme = IrisThemeMode.MATERIAL,
+                        useLiquidNavigation = navigationStyle == IapNavigationStyle.MIUIX,
+                        darkTheme = visualTheme != IapVisualTheme.LIGHT,
                         onThemeSelected = {
                             visualTheme = IapVisualTheme.MATERIAL_YOU
                             getSharedPreferences("iap_preferences", MODE_PRIVATE)
@@ -1705,9 +1709,6 @@ private fun IapTestScreen(
                         faces = frame.attentionFaces,
                         timestampMs = frameTimestampMs,
                         directlyVerifiedOwnerIndex = verifiedOwnerIndex,
-                        knownNonOwnerIndices = faceIdentityCandidates.indices.filter { index ->
-                            faceIdentityCandidates[index] == NativeIdentityEngine.DECISION_STRANGER
-                        }.toSet(),
                         sensorSnapshot = sensorFusion.snapshot(),
                         calibrationProfile = gazeCalibrationProfile
                     )
@@ -1746,18 +1747,13 @@ private fun IapTestScreen(
                             ?: NativeIdentityEngine.DECISION_UNKNOWN
                         // A non-owner is only called STRANGER after sustained screen-facing
                         // gaze. Looking away, uncertain gaze or missing gaze evidence remains UNKNOWN.
-                        val candidate = when {
-                            // Identity and gaze are separate signals: a verified USER
-                            // remains USER even while blinking or looking elsewhere.
-                            rawCandidate == NativeIdentityEngine.DECISION_USER ->
-                                NativeIdentityEngine.DECISION_USER
-                            // Only a non-owner who is actually looking at the display
-                            // is surfaced as STRANGER; everyone else remains UNKNOWN.
-                            rawCandidate == NativeIdentityEngine.DECISION_STRANGER &&
-                                tracked?.state != com.nevruz.edelweiss.iap.core.vision.AttentionState.LOOKING ->
-                                NativeIdentityEngine.DECISION_UNKNOWN
-                            else -> rawCandidate
-                        }
+                        // A confirmed USER stays USER regardless of gaze. Every other
+                        // face becomes STRANGER only after sustained screen-facing gaze;
+                        // this includes faces whose identity distance is ambiguous.
+                        val candidate = ScreenPrivacyDecisionPolicy.resolve(
+                            rawIdentityDecision = rawCandidate,
+                            attentionState = tracked?.state
+                        )
                         // Do not make face identity dependent on gaze-track creation. A
                         // stable per-frame slot is a fallback while the attention tracker
                         // acquires a track for a newly visible face.

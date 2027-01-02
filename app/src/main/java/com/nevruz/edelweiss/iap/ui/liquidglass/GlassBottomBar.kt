@@ -416,6 +416,7 @@ private fun GlassBar(
                     tabWidthPx = (contentWidthPx / tabsCount).coerceAtLeast(0f)
                 }
                 .selectableGroup()
+                .then(dampedDragAnimation.modifier)
                 .graphicsLayer { translationX = panelOffset }
                 .shadow(
                     elevation = 12.dp,
@@ -580,44 +581,6 @@ private fun GlassBar(
             )
         }
 
-        // Top-level interaction overlay keeps tab taps reliable across devices.
-        // Drag navigation is intentionally disabled: it previously allowed a
-        // short swipe to change pages unexpectedly or leave the shell mid-gesture.
-        val touchSlop = with(density) { 8.dp.toPx() }
-        Box(
-            Modifier
-                .matchParentSize()
-                .pointerInput(tabsCount, isLtr) {
-                    awaitEachGesture {
-                        val down = awaitFirstDown(requireUnconsumed = false)
-                        val startPos = down.position
-                        var travelled = 0f
-                        var lifted = false
-                        dampedDragAnimation.press()
-                        while (true) {
-                            val event = awaitPointerEvent()
-                            val change = event.changes.fastFirstOrNull { it.id == down.id } ?: break
-                            if (change.changedToUpIgnoreConsumed()) {
-                                lifted = true
-                                change.consume()
-                                break
-                            }
-                            val delta = change.positionChangeIgnoreConsumed()
-                            if (delta != Offset.Zero) {
-                                travelled += delta.getDistance()
-                                if (travelled >= touchSlop) {
-                                    // Ignore the gesture as a swipe; never switch tabs by dragging.
-                                    change.consume()
-                                }
-                            }
-                        }
-                        if (lifted && travelled < touchSlop) {
-                            activateTab(indexAt(startPos.x))
-                        }
-                        dampedDragAnimation.release()
-                    }
-                }
-        )
     }
 }
 

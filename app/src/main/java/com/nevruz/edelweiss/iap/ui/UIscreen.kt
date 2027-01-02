@@ -140,6 +140,8 @@ class ScallopedShape(
 @Composable
 fun IrisAppScreen(
     initialTheme: IrisThemeMode = IrisThemeMode.MATERIAL,
+    useLiquidNavigation: Boolean = false,
+    darkTheme: Boolean = true,
     onThemeSelected: (IrisThemeMode) -> Unit = {},
     onOpenCamera: () -> Unit = {},
     onOpenIrisId: () -> Unit = {},
@@ -195,9 +197,9 @@ fun IrisAppScreen(
     val animatedGlowColor by animateColorAsState(colors.glowColor, tween(500), label = "glowColor")
 
     GlassShell(
-        // Use Material navigation for deterministic page changes while CameraX starts/stops.
-        glass = false,
-        darkTheme = true,
+        // Home uses the same persisted navigation preference as the other screens.
+        glass = useLiquidNavigation && isGlassBlurSupported(),
+        darkTheme = darkTheme,
         items = IrisTab.entries.map { GlassBarItem(it.icon, it.label) },
         selectedIndex = 0,
         onSelect = { index ->

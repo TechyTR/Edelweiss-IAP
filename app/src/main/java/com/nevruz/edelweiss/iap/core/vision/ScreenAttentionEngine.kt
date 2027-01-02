@@ -66,7 +66,6 @@ class ScreenAttentionEngine {
         faces: List<FaceAttentionObservation>,
         timestampMs: Long,
         directlyVerifiedOwnerIndex: Int? = null,
-        knownNonOwnerIndices: Set<Int> = emptySet(),
         sensorSnapshot: SensorFusionSnapshot? = null,
         calibrationProfile: GazeCalibrationEngine.Profile? = null
     ): ScreenAttentionSnapshot {
@@ -100,16 +99,10 @@ class ScreenAttentionEngine {
             assigned += index to track
         }
 
-        directlyVerifiedOwnerIndex?.let { index ->
-            assigned.firstOrNull { it.first == index }?.second?.let { ownerTrackId = it.id }
-        }
-        // A known non-owner at the previous owner's track means the person changed.
-        // Release that track immediately so their gaze is evaluated in this frame.
-        if (ownerTrackId != null && assigned.any { (faceIndex, track) ->
-                faceIndex in knownNonOwnerIndices && track.id == ownerTrackId
-            }
-        ) {
-            ownerTrackId = null
+        // Exemption is frame-scoped: a track must be backed by a current USER
+        // identity match. Never let a former owner's track exempt a different face.
+        ownerTrackId = directlyVerifiedOwnerIndex?.let { index ->
+            assigned.firstOrNull { it.first == index }?.second?.id
         }
 
         assigned.forEach { (faceIndex, track) ->
