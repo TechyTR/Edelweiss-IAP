@@ -117,6 +117,16 @@ private enum class IapVisualTheme(val title: String, val description: String) {
     }
 }
 
+private enum class IapNavigationStyle(val title: String, val description: String) {
+    MATERIAL("Material 3", "Standart ve sade gezinme çubuğu"),
+    MIUIX("MIUIX Liquid Glass", "Sıvı cam çubuğu · API 36+ destekli cihazlarda");
+
+    companion object {
+        fun fromStored(value: String?): IapNavigationStyle =
+            entries.firstOrNull { it.name == value } ?: MATERIAL
+    }
+}
+
 private val LocalIapPalette = staticCompositionLocalOf {
     IapPalette(
         background = Color(0xFF10131B),
@@ -162,6 +172,17 @@ class MainActivity : ComponentActivity() {
                 )
             }
             var enrolled by remember { mutableStateOf(identityEngine.isEnrolled) }
+            var selectedCameraLensFacing by remember {
+                mutableIntStateOf(CameraSelector.LENS_FACING_FRONT)
+            }
+            var navigationStyle by remember {
+                mutableStateOf(
+                    IapNavigationStyle.fromStored(
+                        getSharedPreferences("iap_preferences", MODE_PRIVATE)
+                            .getString("navigation_style", "MATERIAL")
+                    )
+                )
+            }
             var identityResetError by remember { mutableStateOf<String?>(null) }
             var privacyEnabled by remember { mutableStateOf(true) }
             var visualTheme by remember {
@@ -261,6 +282,8 @@ class MainActivity : ComponentActivity() {
                     IapPage.ONBOARDING -> IapTestScreen(
                         identityEngine = identityEngine,
                         biometricStore = biometricStore,
+cameraLensFacing = selectedCameraLensFacing,
+onCameraLensFacingChange = { selectedCameraLensFacing = it },
 logRepository = decisionLog,
                         onLogChanged = { logRevision++ },
                         onBack = {},
@@ -274,6 +297,8 @@ logRepository = decisionLog,
                         }
                     )
                     IapPage.TEST -> IapNavigationShell(
+                        navigationStyle = navigationStyle,
+                        darkTheme = visualTheme != IapVisualTheme.LIGHT,
                         selectedIndex = selectedNavigationIndex,
                         onNavigate = { index ->
                             selectedNavigationIndex = index
@@ -288,6 +313,8 @@ logRepository = decisionLog,
                         IapTestScreen(
                             identityEngine = identityEngine,
                             biometricStore = biometricStore,
+cameraLensFacing = selectedCameraLensFacing,
+onCameraLensFacingChange = { selectedCameraLensFacing = it },
 logRepository = decisionLog,
                             onLogChanged = { logRevision++ },
                             onBack = { selectedNavigationIndex = 0; page = IapPage.HOME },
@@ -296,6 +323,8 @@ logRepository = decisionLog,
                         )
                     }
                     IapPage.LOG -> IapNavigationShell(
+                        navigationStyle = navigationStyle,
+                        darkTheme = visualTheme != IapVisualTheme.LIGHT,
                         selectedIndex = selectedNavigationIndex,
                         onNavigate = { index ->
                             selectedNavigationIndex = index
@@ -310,6 +339,8 @@ logRepository = decisionLog,
                         )
                     }
                     IapPage.IRIS_ID -> IapNavigationShell(
+                        navigationStyle = navigationStyle,
+                        darkTheme = visualTheme != IapVisualTheme.LIGHT,
                         selectedIndex = selectedNavigationIndex,
                         onNavigate = { index ->
                             selectedNavigationIndex = index
@@ -381,6 +412,8 @@ logRepository = decisionLog,
                         }
                     }
                     IapPage.ABOUT -> IapNavigationShell(
+                        navigationStyle = navigationStyle,
+                        darkTheme = visualTheme != IapVisualTheme.LIGHT,
                         selectedIndex = selectedNavigationIndex,
                         onNavigate = { index ->
                             selectedNavigationIndex = index
@@ -452,6 +485,8 @@ logRepository = decisionLog,
                         }
                     }
                     IapPage.PRIVACY -> IapNavigationShell(
+                        navigationStyle = navigationStyle,
+                        darkTheme = visualTheme != IapVisualTheme.LIGHT,
                         selectedIndex = selectedNavigationIndex,
                         onNavigate = { index ->
                             selectedNavigationIndex = index
@@ -486,6 +521,8 @@ logRepository = decisionLog,
                         }
                     }
                     IapPage.THEMES -> IapNavigationShell(
+                        navigationStyle = navigationStyle,
+                        darkTheme = visualTheme != IapVisualTheme.LIGHT,
                         selectedIndex = selectedNavigationIndex,
                         onNavigate = { index ->
                             selectedNavigationIndex = index
@@ -494,6 +531,12 @@ logRepository = decisionLog,
                     ) {
                         IapThemeScreen(
                             selectedTheme = visualTheme,
+                            selectedNavigationStyle = navigationStyle,
+                            onSelectNavigationStyle = { selected ->
+                                navigationStyle = selected
+                                getSharedPreferences("iap_preferences", MODE_PRIVATE)
+                                    .edit().putString("navigation_style", selected.name).apply()
+                            },
                             onBack = { page = themeReturnPage },
                             onSelect = { selected ->
                                 visualTheme = selected
@@ -505,6 +548,8 @@ logRepository = decisionLog,
                         )
                     }
                     IapPage.SETTINGS -> IapNavigationShell(
+                        navigationStyle = navigationStyle,
+                        darkTheme = visualTheme != IapVisualTheme.LIGHT,
                         selectedIndex = selectedNavigationIndex,
                         onNavigate = { index ->
                             selectedNavigationIndex = index
@@ -540,6 +585,8 @@ logRepository = decisionLog,
 
 @Composable
 private fun IapNavigationShell(
+    navigationStyle: IapNavigationStyle,
+    darkTheme: Boolean,
     selectedIndex: Int,
     onNavigate: (Int) -> Unit,
     content: @Composable () -> Unit
@@ -551,8 +598,8 @@ private fun IapNavigationShell(
         GlassBarItem(Icons.Rounded.Info, "Hakkında")
     )
     GlassShell(
-        glass = false,
-        darkTheme = true,
+        glass = navigationStyle == IapNavigationStyle.MIUIX && isGlassBlurSupported(),
+        darkTheme = darkTheme,
         items = items,
         selectedIndex = selectedIndex,
         onSelect = onNavigate,
@@ -575,6 +622,8 @@ private fun IapNavigationShell(
 @Composable
 private fun IapThemeScreen(
     selectedTheme: IapVisualTheme,
+    selectedNavigationStyle: IapNavigationStyle,
+    onSelectNavigationStyle: (IapNavigationStyle) -> Unit,
     onBack: () -> Unit,
     onSelect: (IapVisualTheme) -> Unit
 ) {
@@ -629,6 +678,53 @@ private fun IapThemeScreen(
                     }
                 }
             }
+        }
+        Column(
+            Modifier.fillMaxWidth().liquidGlassSurface(
+                shape = RoundedCornerShape(26.dp),
+                tint = palette.card,
+                borderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
+                blurRadius = 30.dp
+            ).padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text(
+                "Gezinme çubuğu",
+                color = palette.text,
+                fontWeight = FontWeight.SemiBold,
+                style = MaterialTheme.typography.titleMedium
+            )
+            IapNavigationStyle.entries.forEach { style ->
+                val selected = style == selectedNavigationStyle
+                Row(
+                    Modifier.fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(if (selected) palette.accent.copy(alpha = 0.14f) else Color.Transparent)
+                        .clickable { onSelectNavigationStyle(style) }
+                        .padding(horizontal = 14.dp, vertical = 13.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        if (style == IapNavigationStyle.MIUIX) Icons.Rounded.Palette else Icons.Rounded.Settings,
+                        contentDescription = null,
+                        tint = palette.accent,
+                        modifier = Modifier.size(24.dp)
+                    )
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(style.title, color = palette.text, fontWeight = FontWeight.SemiBold)
+                        Text(style.description, color = palette.muted, style = MaterialTheme.typography.bodySmall)
+                    }
+                    if (selected) {
+                        Icon(Icons.Rounded.CheckCircle, contentDescription = "Etkin", tint = palette.accent)
+                    }
+                }
+            }
+            Text(
+                "MIUIX efektleri cihaz desteklemiyorsa otomatik olarak Material 3 çubuğu gösterilir.",
+                color = palette.muted,
+                style = MaterialTheme.typography.bodySmall
+            )
         }
     }
 }
@@ -1154,6 +1250,9 @@ private fun IrisEyeGuide(modifier: Modifier = Modifier) {
 @Composable
 private fun BoxScope.FaceEnrollmentOverlay(
     poseKey: String,
+    lensFacing: Int,
+    onSelectFront: () -> Unit,
+    onSelectBack: () -> Unit,
     poseLabel: String,
     progress: Int,
     total: Int,
@@ -1219,6 +1318,26 @@ private fun BoxScope.FaceEnrollmentOverlay(
                 color = palette.muted,
                 style = MaterialTheme.typography.labelSmall
             )
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                TextButton(
+                    onClick = onSelectFront,
+                    contentPadding = PaddingValues(horizontal = 7.dp, vertical = 0.dp)
+                ) {
+                    Text(
+                        if (lensFacing == CameraSelector.LENS_FACING_FRONT) "✓ Ön kamera" else "Ön kamera",
+                        style = MaterialTheme.typography.labelSmall
+                    )
+                }
+                TextButton(
+                    onClick = onSelectBack,
+                    contentPadding = PaddingValues(horizontal = 7.dp, vertical = 0.dp)
+                ) {
+                    Text(
+                        if (lensFacing == CameraSelector.LENS_FACING_BACK) "✓ Arka kamera" else "Arka kamera",
+                        style = MaterialTheme.typography.labelSmall
+                    )
+                }
+            }
         }
         when {
             !cameraGranted -> {
@@ -1328,6 +1447,8 @@ private data class EyeOverlayMarker(
 private fun IapTestScreen(
     identityEngine: NativeIdentityEngine,
     biometricStore: BiometricEnrollmentStore,
+    cameraLensFacing: Int,
+    onCameraLensFacingChange: (Int) -> Unit,
     logRepository: DecisionLogRepository,
     onLogChanged: () -> Unit,
     onBack: () -> Unit,
@@ -1362,7 +1483,6 @@ private fun IapTestScreen(
     var calibrationStatus by remember { mutableStateOf("Bakış kalibrasyonu yapılmadı") }
     var isImportingImages by remember { mutableStateOf(false) }
     var imageImportStatus by remember { mutableStateOf("Farklı açılardan fotoğraf ekleyebilirsin.") }
-    var cameraLensFacing by remember { mutableIntStateOf(CameraSelector.LENS_FACING_FRONT) }
     val cameraCapabilityReport = remember(cameraLensFacing) {
         CameraCapabilityLab.inspect(context, cameraLensFacing)
     }
@@ -2196,6 +2316,9 @@ private fun IapTestScreen(
                     (identityEngine.isEnrolled || identityEngine.enrollmentSampleCount >= 10)
                 FaceEnrollmentOverlay(
                     poseKey = poseTarget?.key ?: "front",
+                    lensFacing = cameraLensFacing,
+                    onSelectFront = { onCameraLensFacingChange(CameraSelector.LENS_FACING_FRONT) },
+                    onSelectBack = { onCameraLensFacingChange(CameraSelector.LENS_FACING_BACK) },
                     poseLabel = poseTarget?.label ?: "Tamamlandı",
                     progress = facePoseProgress,
                     total = facePoseTotal,
@@ -2240,11 +2363,11 @@ private fun IapTestScreen(
                     cameraError = cameraError,
                     onGrantCamera = { permissionLauncher.launch(Manifest.permission.CAMERA) },
                     onSelectFront = {
-                        cameraLensFacing = CameraSelector.LENS_FACING_FRONT
+                        onCameraLensFacingChange(CameraSelector.LENS_FACING_FRONT)
                         speechEngine.speak("Ön kamera.", TextToSpeech.QUEUE_FLUSH, null, "iap-camera-mode")
                     },
                     onSelectBack = {
-                        cameraLensFacing = CameraSelector.LENS_FACING_BACK
+                        onCameraLensFacingChange(CameraSelector.LENS_FACING_BACK)
                         speechEngine.speak(
                             "Arka kamerayı kullan. Telefonu yüzünüze çevirin.",
                             TextToSpeech.QUEUE_FLUSH,
