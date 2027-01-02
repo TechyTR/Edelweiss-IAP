@@ -1705,6 +1705,9 @@ private fun IapTestScreen(
                         faces = frame.attentionFaces,
                         timestampMs = frameTimestampMs,
                         directlyVerifiedOwnerIndex = verifiedOwnerIndex,
+                        knownNonOwnerIndices = faceIdentityCandidates.indices.filter { index ->
+                            faceIdentityCandidates[index] == NativeIdentityEngine.DECISION_STRANGER
+                        }.toSet(),
                         sensorSnapshot = sensorFusion.snapshot(),
                         calibrationProfile = gazeCalibrationProfile
                     )
