@@ -112,6 +112,42 @@ class ScreenAttentionEngineTest {
         assertEquals(4, result.people.count { !it.isOwner })
     }
 
+    @Test fun verifiedOwnerIsExemptWhileOtherPeopleAreStillEvaluated() {
+        val engine = ScreenAttentionEngine()
+        val faces = (0 until 3).map { index ->
+            directFace().copy(centerX = 0.20f + index * 0.30f)
+        }
+        val first = engine.process(faces, 100L, directlyVerifiedOwnerIndex = 1)
+        val owner = first.people.single { it.isOwner }
+        assertEquals(AttentionState.EXEMPT, owner.state)
+        assertEquals(0f, owner.confidence)
+        assertEquals(GazeMode.UNCERTAIN, owner.gazeMode)
+
+        engine.process(faces, 300L)
+        val third = engine.process(faces, 650L)
+        assertEquals(AttentionState.EXEMPT, third.people.single { it.isOwner }.state)
+        assertTrue(third.people.filterNot { it.isOwner }.all {
+            it.state == AttentionState.LOOKING
+        })
+    }
+
+    @Test fun knownNonOwnerReleasesPreviouslyExemptOwnerTrack() {
+        val engine = ScreenAttentionEngine()
+        val face = listOf(directFace())
+        assertEquals(
+            AttentionState.EXEMPT,
+            engine.process(face, 100L, directlyVerifiedOwnerIndex = 0).people.single().state
+        )
+        assertEquals(
+            AttentionState.UNKNOWN,
+            engine.process(face, 200L, knownNonOwnerIndices = setOf(0)).people.single().state
+        )
+        engine.process(face, 400L, knownNonOwnerIndices = setOf(0))
+        val looking = engine.process(face, 600L, knownNonOwnerIndices = setOf(0)).people.single()
+        assertFalse(looking.isOwner)
+        assertEquals(AttentionState.LOOKING, looking.state)
+    }
+
     @Test fun directGazeRequiresSustainedEvidence() {
         val engine = ScreenAttentionEngine()
         assertEquals(AttentionState.UNKNOWN, engine.process(listOf(directFace()), 100).people.single().state)
