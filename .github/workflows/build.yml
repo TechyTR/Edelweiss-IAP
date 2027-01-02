@@ -117,8 +117,12 @@ jobs:
           KEYSTORE_PATH="$RUNNER_TEMP/irisprivacy-release.jks"
           export KEYSTORE_PATH
           python3 - <<'PY'
-          import os, json, base64, shlex
-          bundle = json.loads(base64.b64decode(os.environ["ANDROID_SIGNING_BUNDLE"], validate=True))
+          import os, json, base64, shlex, re
+          raw = os.environ["ANDROID_SIGNING_BUNDLE"].strip()
+          raw = re.sub(r"^ANDROID_SIGNING_BUNDLE\s*=\s*", "", raw, flags=re.IGNORECASE)
+          raw = raw.strip().strip("\\\"").strip("\\'")
+          raw = re.sub(r"\\s+", "", raw)
+          bundle = json.loads(base64.b64decode(raw, validate=True))
           required = ("keystore_base64", "store_password", "key_alias", "key_password")
           missing = [key for key in required if not bundle.get(key)]
           if missing:
