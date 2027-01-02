@@ -739,6 +739,8 @@ private fun ActivePillButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val isTurkish = LocalIapLanguage.current
+    val tabLabel = tab.label(isTurkish)
     Surface(
         modifier = modifier
             .height(64.dp)
@@ -759,13 +761,13 @@ private fun ActivePillButton(
             horizontalArrangement = Arrangement.Center
         ) {
             if (tab == IrisTab.HOME) {
-                Icon(tab.icon, contentDescription = tab.label, tint = colors.textPrimary, modifier = Modifier.size(28.dp))
+                Icon(tab.icon, contentDescription = tabLabel, tint = colors.textPrimary, modifier = Modifier.size(28.dp))
                 Spacer(modifier = Modifier.width(12.dp))
-                Text(tab.label, color = colors.textPrimary, fontSize = 18.sp, fontWeight = FontWeight.Medium)
+                Text(tabLabel, color = colors.textPrimary, fontSize = 18.sp, fontWeight = FontWeight.Medium)
             } else {
-                Text(tab.label, color = colors.textPrimary, fontSize = 18.sp, fontWeight = FontWeight.Medium)
+                Text(tabLabel, color = colors.textPrimary, fontSize = 18.sp, fontWeight = FontWeight.Medium)
                 Spacer(modifier = Modifier.width(12.dp))
-                Icon(tab.icon, contentDescription = tab.label, tint = colors.textPrimary, modifier = Modifier.size(28.dp))
+                Icon(tab.icon, contentDescription = tabLabel, tint = colors.textPrimary, modifier = Modifier.size(28.dp))
             }
         }
     }
