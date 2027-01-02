@@ -5,7 +5,7 @@ import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.sqrt
 
-enum class AttentionState { UNKNOWN, NOT_LOOKING, LOOKING }
+enum class AttentionState { UNKNOWN, NOT_LOOKING, LOOKING, EXEMPT }
 
 data class TrackedAttention(
     val faceIndex: Int,
@@ -66,6 +66,7 @@ class ScreenAttentionEngine {
         faces: List<FaceAttentionObservation>,
         timestampMs: Long,
         directlyVerifiedOwnerIndex: Int? = null,
+        knownNonOwnerIndices: Set<Int> = emptySet(),
         sensorSnapshot: SensorFusionSnapshot? = null,
         calibrationProfile: GazeCalibrationEngine.Profile? = null
     ): ScreenAttentionSnapshot {
@@ -89,12 +90,35 @@ class ScreenAttentionEngine {
                 width = face.width, height = face.height, lastSeenMs = timestampMs
             ).also { tracks += it }
             unmatched.remove(track)
-            updateTrack(track, face, timestampMs, sensorQuality, sensorMoving, calibrationProfile)
+            // Keep identity tracking and geometry updates lightweight here. Gaze is
+            // evaluated only after the current owner has been assigned below.
+            track.x = face.centerX
+            track.y = face.centerY
+            track.width = face.width
+            track.height = face.height
+            track.lastSeenMs = timestampMs
             assigned += index to track
         }
 
         directlyVerifiedOwnerIndex?.let { index ->
             assigned.firstOrNull { it.first == index }?.second?.let { ownerTrackId = it.id }
+        }
+        // A known non-owner at the previous owner's track means the person changed.
+        // Release that track immediately so their gaze is evaluated in this frame.
+        if (ownerTrackId != null && assigned.any { (faceIndex, track) ->
+                faceIndex in knownNonOwnerIndices && track.id == ownerTrackId
+            }
+        ) {
+            ownerTrackId = null
+        }
+
+        assigned.forEach { (faceIndex, track) ->
+            val face = faces[faceIndex]
+            if (track.id == ownerTrackId) {
+                markOwnerExempt(track)
+            } else {
+                updateTrack(track, face, timestampMs, sensorQuality, sensorMoving, calibrationProfile)
+            }
         }
 
         val people = assigned.map { (faceIndex, track) ->
@@ -128,6 +152,20 @@ class ScreenAttentionEngine {
             abs(wrapped) >= DEVICE_ROTATION_DWELL_RESET_RAD
         }
         return changed
+    }
+
+    /**
+     * A directly recognised owner is exempt from gaze classification.
+     * Screen privacy only needs gaze evidence for people other than USER.
+     */
+    private fun markOwnerExempt(track: Track) {
+        track.candidateSinceMs = 0L
+        track.belowThresholdSinceMs = 0L
+        track.candidateFrames = 0
+        track.state = AttentionState.EXEMPT
+        track.score = 0f
+        track.confidence = 0f
+        track.gazeMode = GazeMode.UNCERTAIN
     }
 
     private fun updateTrack(
